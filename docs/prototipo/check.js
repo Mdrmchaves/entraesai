@@ -1,0 +1,18 @@
+const fs=require('fs'),vm=require('vm');
+const html=fs.readFileSync(process.argv[2],'utf8');
+const core=html.match(/<script id="core">([\s\S]*?)<\/script>/)[1];
+const ctx={};vm.createContext(ctx);
+vm.runInContext(core+';this.api={SEED,calc,cardUsage,parseMoney}',ctx);
+const {SEED,calc,cardUsage,parseMoney}=ctx.api;
+const s=SEED();let bad=0;
+const eq=(n,a,b)=>{const ok=a===b;if(!ok)bad++;console.log((ok?'ok  ':'ERRO'),n,a,b)};
+const o=calc(s,0);
+eq('saldo gastos',o.saldoGastos,742000);eq('teto',o.teto,237500);eq('fixos cartao',o.fixosCartao,59190);
+eq('disp cartao',o.disponivelCartao,178310);eq('parcelas out',o.parcelas,78000);eq('valor disp out',o.valorDisponivel,100310);
+eq('variaveis out',o.variaveis,41500);eq('margem out',o.margem,58810);
+const exp=[100310,100310,145310,145310,145310,145310,145310,145310,163310,163310,163310,163310];
+exp.forEach((v,i)=>eq('valor disp m'+i,calc(s,i).valorDisponivel,v));
+eq('parcelas nov',calc(s,1).parcelas,78000);eq('parcelas dez',calc(s,2).parcelas,33000);eq('parcelas jun',calc(s,8).parcelas,15000);
+const u=cardUsage(s);eq('uso cartao',u.used,178690);console.log('pct',(u.pct*100).toFixed(2),u.status);
+[['1.234,56',123456],['12,5',1250],['12.50',1250],['1.500',150000],['432,10',43210],['R$ 10',1000],['',0],['abc',0]].forEach(([a,b])=>eq('parse '+JSON.stringify(a),parseMoney(a),b));
+console.log(bad?'FALHOU '+bad:'TUDO CERTO');

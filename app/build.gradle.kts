@@ -1,0 +1,59 @@
+// AGP 9 compila Kotlin sozinho: não é preciso aplicar o plugin kotlin-android.
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
+    // KSP gera em tempo de compilação o código do Room a partir das anotações (@Entity, @Dao).
+    alias(libs.plugins.ksp)
+}
+
+android {
+    namespace = "com.softwaremchaves.entraesai"
+    compileSdk = 37
+
+    defaultConfig {
+        applicationId = "com.softwaremchaves.entraesai"
+        minSdk = 26
+        targetSdk = 37
+        versionCode = 1
+        versionName = "0.1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    buildFeatures {
+        compose = true
+    }
+}
+
+kotlin {
+    jvmToolchain(21)
+}
+
+// Os esquemas exportados viram assets dos testes de aparelho (teste de migração).
+android.sourceSets.getByName("androidTest").assets.srcDir("$projectDir/schemas")
+
+ksp {
+    // Esquema do banco versionado no git: base para escrever migrações depois.
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
+dependencies {
+    implementation(project(":domain"))
+    implementation(platform(libs.androidx.compose.bom))
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.ui.tooling.preview)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.navigation.compose)
+    implementation(libs.androidx.room.runtime)
+    ksp(libs.androidx.room.compiler)
+    implementation(libs.kotlinx.serialization.json)
+    debugImplementation(libs.androidx.compose.ui.tooling)
+
+    testImplementation(libs.kotlin.test.junit)
+    androidTestImplementation(libs.kotlin.test.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.room.testing)
+}

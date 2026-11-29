@@ -1,0 +1,117 @@
+package com.softwaremchaves.entraesai.data.backup
+
+import com.softwaremchaves.entraesai.data.Seed
+import com.softwaremchaves.entraesai.domain.AllocationKind
+import com.softwaremchaves.entraesai.domain.AllocationMark
+import com.softwaremchaves.entraesai.domain.BillPayment
+import com.softwaremchaves.entraesai.domain.BillSkip
+import java.time.LocalDate
+import java.time.YearMonth
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
+
+class BackupFormatTest {
+
+    private val file = BackupFile(
+        schemaVersion = BACKUP_SCHEMA_VERSION,
+        exportedAt = "2026-10-31T15:00:00Z",
+        openMonth = "2026-10",
+        plan = Seed.plan.toDto(),
+        incomeEntries = Seed.incomeEntries.map { it.toDto() },
+        expenses = Seed.expenses.map { it.toDto() },
+        billPayments = listOf(BillPayment(Seed.month, Seed.plan.bankFixedCosts[1].id, 13_500, LocalDate.of(2026, 10, 10)).toDto()),
+        billSkips = listOf(BillSkip(Seed.month, Seed.plan.bankFixedCosts[2].id).toDto()),
+        allocationMarks = listOf(AllocationMark(Seed.month, AllocationKind.OFFERING).toDto()),
+        monthStatuses = listOf(MonthStatusDto("2026-10", true)),
+        closedMonths = listOf(ClosedMonthDto("2026-09", Seed.plan.toDto(), "2026-10-01T03:00:00Z")),
+    )
+
+    @Test
+    fun `ida e volta preserva tudo`() {
+        val text = encodeBackup(file)
+        assertEquals(file, decodeBackup(text))
+        assertTrue("\"schemaVersion\": 3" in text)
+        assertTrue("\"amount\": 900000" in text) // centavos inteiros, nunca decimal
+    }
+
+    @Test
+    fun `plano ida e volta pelo dominio`() {
+        assertEquals(Seed.plan, decodePlan(encodePlan(Seed.plan)))
+        val endless = Seed.plan.installments.single { it.totalCount == null }
+        assertEquals(endless, decodePlan(encodePlan(Seed.plan)).installments.single { it.id == endless.id })
+    }
+
+    @Test
+    fun `dia de fechamento vai e volta`() {
+        val withDay = file.copy(plan = Seed.plan.copy(closingDay = 2).toDto())
+        assertEquals(2, decodeBackup(encodeBackup(withDay)).plan.toDomain().closingDay)
+    }
+
+    @Test
+    fun `backup v1 sem dia de fechamento continua sendo aceito`() {
+        val v1 = encodeBackup(file.copy(schemaVersion = 1)).replace("\"closingDay\": null,", "")
+        assertTrue("closingDay" !in v1)
+        val decoded = decodeBackup(v1)
+        assertEquals(1, decoded.schemaVersion)
+        assertEquals(null, decoded.plan.toDomain().closingDay)
+    }
+
+    @Test
+    fun `dia de fechamento invalido e recusado`() {
+        val bad = file.copy(plan = file.plan.copy(closingDay = 31))
+        assertFailsWith<BackupFormatException> { decodeBackup(encodeBackup(bad)) }
+    }
+
+    @Test
+    fun `campos desconhecidos sao ignorados`() {
+        val text = encodeBackup(file).replaceFirst("{", "{\n  \"campoFuturo\": 42,")
+        assertEquals(file, decodeBackup(text))
+    }
+
+    @Test
+    fun `versao mais nova e recusada`() {
+        val e = assertFailsWith<BackupFormatException> { decodeBackup(encodeBackup(file.copy(schemaVersion = BACKUP_SCHEMA_VERSION + 1))) }
+        assertTrue("mais nova" in e.message!!)
+    }
+
+    @Test
+    fun `arquivo que nao e backup e recusado`() {
+        assertFailsWith<BackupFormatException> { decodeBackup("{\"foo\": 1}") }
+        assertFailsWith<BackupFormatException> { decodeBackup("não é json") }
+    }
+
+    @Test
+    fun `dado invalido e recusado antes de importar`() {
+        val badDate = file.copy(expenses = listOf(file.expenses[0].copy(date = "31/10/2026")))
+        assertFailsWith<BackupFormatException> { decodeBackup(encodeBackup(badDate)) }
+        val badMethod = file.copy(expenses = listOf(file.expenses[0].copy(method = "PIX")))
+        assertFailsWith<BackupFormatException> { decodeBackup(encodeBackup(badMethod)) }
+        val badMonth = file.copy(closedMonths = listOf(file.closedMonths[0].copy(month = "2026-13")))
+        assertFailsWith<BackupFormatException> { decodeBackup(encodeBackup(badMonth)) }
+    }
+
+    @Test
+    fun `seed tem ids deterministicos`() {
+        assertEquals("2026-10", Seed.month.toString())
+        assertEquals(YearMonth.of(2026, 10), Seed.plan.installments[0].firstMonth)
+        // Mesmo UUID em toda instalação: restaurar backup não duplica o seed.
+        assertEquals(java.util.UUID.nameUUIDFromBytes("entraesai-seed:f1".toByteArray()).toString(), Seed.plan.bankFixedCosts[0].id)
+    }
+
+    @Test
+    fun `backup v2 sem contas dispensadas continua sendo aceito`() {
+        val v2 = encodeBackup(file.copy(schemaVersion = 2, billSkips = emptyList())).replace(Regex(""""billSkips": \[\s*],?\s*"""), "")
+        assertTrue("billSkips" !in v2)
+        val decoded = decodeBackup(v2)
+        assertEquals(2, decoded.schemaVersion)
+        assertEquals(emptyList(), decoded.billSkips)
+    }
+
+    @Test
+    fun `conta dispensada vai e volta`() {
+        val decoded = decodeBackup(encodeBackup(file)).billSkips.map { it.toDomain() }
+        assertEquals(listOf(BillSkip(Seed.month, Seed.plan.bankFixedCosts[2].id)), decoded)
+    }
+}
