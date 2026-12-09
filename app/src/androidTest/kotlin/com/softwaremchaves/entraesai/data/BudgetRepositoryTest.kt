@@ -93,7 +93,8 @@ class BudgetRepositoryTest {
         val open = repo.openMonthState.first()
         assertEquals(dec, open.month)
         assertEquals(0, open.data.expenses.size)
-        assertEquals(653_700, calculateMonth(open.plan, open.data).bankFixedCosts)
+        // Fixos do seed (464.500) com o aluguel indo de 220.000 para 300.000.
+        assertEquals(544_500, calculateMonth(open.plan, open.data).bankFixedCosts)
     }
 
     @Test
