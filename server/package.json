@@ -1,0 +1,21 @@
+{
+  "name": "entraesai-sync",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "deploy": "wrangler deploy",
+    "db:migrate:local": "wrangler d1 migrations apply entraesai-sync --local",
+    "db:migrate:remote": "wrangler d1 migrations apply entraesai-sync --remote"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.11.1",
+    "@cloudflare/workers-types": "^5.20261208.1",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.172.1"
+  }
+}
