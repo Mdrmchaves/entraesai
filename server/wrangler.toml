@@ -5,5 +5,5 @@ compatibility_date = "2026-12-01"
 [[d1_databases]]
 binding = "DB"
 database_name = "entraesai-sync"
-database_id = "TODO-preencher-no-deploy"
+database_id = "831f9525-9456-4edf-a181-9545b85098e9"
 migrations_dir = "migrations"
