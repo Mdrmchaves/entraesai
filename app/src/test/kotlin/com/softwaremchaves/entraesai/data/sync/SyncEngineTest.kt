@@ -54,6 +54,15 @@ class SyncEngineTest {
     }
 
     @Test
+    fun statusSaiDeSincronizandoAoTerminar() = run {
+        val a = owner()
+        a.store.edit(rec("expense/1", device = "a"))
+        a.engine.sync()
+        assertFalse(a.engine.status.value.syncing)
+        assertTrue(a.engine.status.value.paired)
+    }
+
+    @Test
     fun createBudgetMarcaTudoSujoEDevolveCodigoComAChave() = run {
         val d = Device("a")
         d.store.put(SyncRecord.baseline("plan/current/settings", RecordKind.PLAN, "{}")) // seed: limpo

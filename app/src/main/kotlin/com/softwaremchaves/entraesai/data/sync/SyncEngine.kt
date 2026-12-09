@@ -89,6 +89,9 @@ class SyncEngine(
             store.recordResult(null, "O servidor recusou a sincronização (${e.status}).")
         } catch (e: Exception) {
             store.recordResult(null, "Resposta inesperada do servidor.")
+        } finally {
+            // Sempre desliga o "sincronizando" (refreshStatus preserva o valor anterior de syncing).
+            _status.update { it.copy(syncing = false) }
         }
         refreshStatus()
     }
