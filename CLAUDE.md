@@ -11,7 +11,8 @@ Sincronização opcional com servidor próprio (Cloudflare Workers + D1 no plano
 ## Stack e comandos
 - Kotlin, Jetpack Compose (Material 3), Room (SQLite), ViewModel + StateFlow, Navigation Compose.
 - Módulos: :domain (Kotlin/JVM puro, sem Android) e :app (UI, Room, repositórios).
-- Build: ./gradlew assembleDebug | Testes: ./gradlew :domain:test | Instalar: ./gradlew installDebug
+- Build: ./gradlew assembleDebug | Testes: ./gradlew :domain:test
+- Dois apps no celular: debug = `com.softwaremchaves.entraesai.debug` ("Entra&Sai DEBUG", ícone de obra), para testes e connectedDebugAndroidTest; release = o app de verdade do usuário (`./gradlew installRelease`, assinado com a chave debug desta máquina). Nunca rodar testes de aparelho nem desinstalar o release sem pedir.
 - Testar no celular físico via adb (sem emulador, a menos que eu peça).
 
 ## Convenções
