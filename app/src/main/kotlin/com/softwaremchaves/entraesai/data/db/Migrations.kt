@@ -101,7 +101,7 @@ private const val CREATE_SYNC_ACCOUNT =
         "`deviceName` TEXT NOT NULL, `role` TEXT NOT NULL, `sealedToken` TEXT NOT NULL, `sealedKey` TEXT NOT NULL, `lastSeq` INTEGER NOT NULL, " +
         "`lastSyncAtMillis` INTEGER, `lastError` TEXT, PRIMARY KEY(`id`))"
 private val CREATE_PROPOSAL = create(
-    "`key` TEXT NOT NULL, `targetKey` TEXT NOT NULL, `proposerDeviceId` TEXT NOT NULL, `proposalBaseHlc` TEXT, " +
+    "`key` TEXT NOT NULL, `targetKey` TEXT NOT NULL, `proposerDeviceId` TEXT NOT NULL, `proposerName` TEXT NOT NULL, `proposalBaseHlc` TEXT, " +
         "`proposalDeleted` INTEGER NOT NULL, `payload` TEXT, `status` TEXT NOT NULL",
     "`key`",
 ).replace(TABLE_NAME_TOKEN, "proposal")

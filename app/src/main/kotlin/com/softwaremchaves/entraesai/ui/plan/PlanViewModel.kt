@@ -13,8 +13,11 @@ import com.softwaremchaves.entraesai.domain.Plan
 import com.softwaremchaves.entraesai.domain.calculateMonth
 import com.softwaremchaves.entraesai.domain.parseMoney
 import com.softwaremchaves.entraesai.domain.parsePercentBasisPoints
+import com.softwaremchaves.entraesai.domain.sync.DeviceRole
+import com.softwaremchaves.entraesai.domain.sync.ProposalStatus
 import com.softwaremchaves.entraesai.domain.useActualAsPlanned
 import com.softwaremchaves.entraesai.domain.withRemaining
+import com.softwaremchaves.entraesai.ui.sync.describeProposal
 import java.time.YearMonth
 import java.util.UUID
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -23,6 +26,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
@@ -51,13 +55,66 @@ class PlanViewModel(private val repository: BudgetRepository, selectedMonth: Flo
     private val _notice = MutableStateFlow<String?>(null)
     val notice: StateFlow<String?> = _notice.asStateFlow()
 
+    /** "Proposta enviada ao dono": a edição de um membro não muda o plano, vira proposta. */
+    private val _proposalSent = MutableStateFlow(false)
+    val proposalSent: StateFlow<Boolean> = _proposalSent.asStateFlow()
+
+    /** Item de proposta pronto para a tela. */
+    data class ProposalItem(
+        val key: String,
+        val description: String,
+        val proposer: String,
+        val stale: Boolean,
+        val status: ProposalStatus,
+    )
+
+    private val role = repository.syncRole.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val isMember: StateFlow<Boolean> = role.map { it == DeviceRole.MEMBER }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    private fun BudgetRepository.ProposalView.toItem() = ProposalItem(
+        proposal.key,
+        describeProposal(proposal.targetKey, currentPayload, proposal.payload),
+        proposal.proposerName.ifBlank { "outro aparelho" },
+        isStale,
+        proposal.status,
+    )
+
+    /** Dono: propostas esperando decisão. */
+    val pendingProposals: StateFlow<List<ProposalItem>> = combine(repository.proposals, role) { views, r ->
+        if (r != DeviceRole.OWNER) emptyList() else views.filter { it.proposal.status == ProposalStatus.PENDING }.map { it.toItem() }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Membro: as propostas deste aparelho, pendentes e decididas. */
+    val myProposals: StateFlow<List<ProposalItem>> = combine(repository.proposals, role) { views, r ->
+        if (r != DeviceRole.MEMBER) emptyList() else views.filter { it.mine }.map { it.toItem() }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private fun decide(action: suspend () -> Unit) {
+        _error.value = null
+        viewModelScope.launch {
+            try {
+                action()
+            } catch (e: NotEditableException) {
+                _error.value = e.message
+            }
+        }
+    }
+
+    fun approve(key: String) = decide { repository.approveProposal(key) }
+    fun reject(key: String) = decide { repository.rejectProposal(key) }
+
+    /** Membro: "Cancelar" (pendente) e "OK" (decidida) fazem a mesma coisa: apagam a proposta. */
+    fun dismiss(key: String) = decide { repository.dismissProposal(key) }
+
     private fun update(change: (Plan) -> Plan) {
         _error.value = null
         _notice.value = null
+        _proposalSent.value = false
         val month = state.value?.month ?: return
         viewModelScope.launch {
             try {
-                repository.updatePlan(month, change)
+                if (repository.updatePlan(month, change) > 0) _proposalSent.value = true
             } catch (e: NotEditableException) {
                 _error.value = e.message
             }
@@ -91,6 +148,11 @@ class PlanViewModel(private val repository: BudgetRepository, selectedMonth: Flo
     fun removeBank(id: String) = update { p -> p.copy(bankFixedCosts = p.bankFixedCosts.filterNot { it.id == id }) }
     fun addBank() = update { it.copy(bankFixedCosts = it.bankFixedCosts + BankFixedCost(newId(), "Novo fixo", 0)) }
 
+    /** Membro: o item novo só existe como proposta, então o nome e o valor vão juntos. */
+    fun addBank(name: String, amountText: String) = update {
+        it.copy(bankFixedCosts = it.bankFixedCosts + BankFixedCost(newId(), name.trim().ifEmpty { "Novo fixo" }, parseMoney(amountText).coerceAtLeast(0)))
+    }
+
     // ---- Fixos no cartão ----
     private fun editCard(id: String, change: (CardFixedCost) -> CardFixedCost) =
         update { p -> p.copy(cardFixedCosts = p.cardFixedCosts.map { if (it.id == id) change(it) else it }) }
@@ -99,6 +161,10 @@ class PlanViewModel(private val repository: BudgetRepository, selectedMonth: Flo
     fun setCardAmount(id: String, text: String) = editCard(id) { it.copy(amount = parseMoney(text).coerceAtLeast(0)) }
     fun removeCard(id: String) = update { p -> p.copy(cardFixedCosts = p.cardFixedCosts.filterNot { it.id == id }) }
     fun addCard() = update { it.copy(cardFixedCosts = it.cardFixedCosts + CardFixedCost(newId(), "Novo fixo", 0)) }
+
+    fun addCard(name: String, amountText: String) = update {
+        it.copy(cardFixedCosts = it.cardFixedCosts + CardFixedCost(newId(), name.trim().ifEmpty { "Novo fixo" }, parseMoney(amountText).coerceAtLeast(0)))
+    }
 
     // ---- Parcelas ----
     private fun editInstallment(id: String, change: (Installment) -> Installment) =
@@ -129,8 +195,9 @@ class PlanViewModel(private val repository: BudgetRepository, selectedMonth: Flo
         viewModelScope.launch {
             val month = state.value?.month ?: return@launch
             val m = repository.monthState(month).filterNotNull().first()
-            repository.updatePlan(month) { useActualAsPlanned(it, m.data) }
-            _notice.value = "Previsto atualizado com os gastos do mês."
+            _proposalSent.value = false
+            if (repository.updatePlan(month) { useActualAsPlanned(it, m.data) } > 0) _proposalSent.value = true
+            else _notice.value = "Previsto atualizado com os gastos do mês."
         }
     }
 

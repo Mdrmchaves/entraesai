@@ -85,7 +85,14 @@ import com.softwaremchaves.entraesai.ui.theme.AppTheme
 
 /** Tela Mês. Só exibe: todo número vem pronto do MonthViewModel (regras no :domain). */
 @Composable
-fun MonthScreen(viewModel: MonthViewModel, onAddInstallment: () -> Unit, onGoToPlan: () -> Unit, contentPadding: PaddingValues) {
+fun MonthScreen(
+    viewModel: MonthViewModel,
+    onAddInstallment: () -> Unit,
+    onGoToPlan: () -> Unit,
+    onOpenConflicts: () -> Unit,
+    contentPadding: PaddingValues,
+) {
+    val conflictCount by viewModel.conflictCount.collectAsStateWithLifecycle()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val flash by viewModel.flash.collectAsStateWithLifecycle()
     val billsExpanded by viewModel.billsExpanded.collectAsStateWithLifecycle()
@@ -95,6 +102,7 @@ fun MonthScreen(viewModel: MonthViewModel, onAddInstallment: () -> Unit, onGoToP
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        if (conflictCount > 0) item { ConflictBanner(conflictCount, onOpenConflicts) }
         item { MarginCard(s) }
         item { CardLimitCard(s) }
         item { CashReserveCard(s) }
@@ -105,6 +113,20 @@ fun MonthScreen(viewModel: MonthViewModel, onAddInstallment: () -> Unit, onGoToP
         item { InstallmentsCard(s, onAddInstallment) }
         item { VariablesCard(s) }
         item { LedgerCard(s) }
+    }
+}
+
+@Composable
+private fun ConflictBanner(count: Int, onOpen: () -> Unit) {
+    AppCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (count == 1) "1 conflito resolvido na sincronização" else "$count conflitos resolvidos na sincronização",
+                Modifier.weight(1f),
+                fontSize = 15.sp,
+            )
+            LinkButton("Ver", onOpen)
+        }
     }
 }
 

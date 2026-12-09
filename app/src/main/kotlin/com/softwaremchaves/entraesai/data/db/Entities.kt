@@ -206,12 +206,14 @@ data class SyncStateEntity(
     val lastHlc: String,
 )
 
-/** Proposta de edição do plano feita por um membro (decisão 8). Por enquanto só tabela e codec. */
+/** Proposta de edição do plano feita por um membro (decisão 8). */
 @Entity(tableName = "proposal")
 data class ProposalEntity(
     @PrimaryKey val key: String,
     val targetKey: String,
     val proposerDeviceId: String,
+    /** Nome do aparelho que propôs, para o dono saber quem foi. */
+    val proposerName: String,
     val proposalBaseHlc: Hlc?,
     val proposalDeleted: Boolean,
     val payload: String?,

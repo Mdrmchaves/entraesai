@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Query
 import androidx.room.Upsert
 import com.softwaremchaves.entraesai.domain.AllocationKind
+import com.softwaremchaves.entraesai.domain.sync.DeviceRole
 import com.softwaremchaves.entraesai.domain.sync.Hlc
 import java.time.LocalDate
 import java.time.YearMonth
@@ -154,6 +155,11 @@ interface BudgetDao {
     @Query("SELECT * FROM conflict_notice WHERE `key` = :key") suspend fun conflictNoticeRow(key: String): ConflictNoticeEntity?
     @Query("SELECT * FROM conflict_notice WHERE deleted = 0 ORDER BY `key`") suspend fun conflictNotices(): List<ConflictNoticeEntity>
     @Upsert suspend fun upsertConflictNotices(items: List<ConflictNoticeEntity>)
+    @Query("SELECT * FROM proposal WHERE deleted = 0 ORDER BY `key`") fun observeProposals(): Flow<List<ProposalEntity>>
+    @Query("SELECT COUNT(*) FROM proposal WHERE deleted = 0 AND status = 'PENDING'") fun observePendingProposalCount(): Flow<Int>
+    @Query("SELECT COUNT(*) FROM conflict_notice WHERE deleted = 0 AND resolved = 0") fun observeUnresolvedConflictCount(): Flow<Int>
+    @Query("SELECT * FROM conflict_notice WHERE deleted = 0 AND resolved = 0 ORDER BY `key`") suspend fun unresolvedConflictNotices(): List<ConflictNoticeEntity>
+    @Query("SELECT role FROM sync_account WHERE id = 1") fun observeSyncRole(): Flow<DeviceRole?>
 
     // Fila de envio: linhas sujas (inclui lápides).
     @Query("SELECT * FROM plan_settings WHERE dirty = 1") suspend fun dirtyPlanSettings(): List<PlanSettingsEntity>

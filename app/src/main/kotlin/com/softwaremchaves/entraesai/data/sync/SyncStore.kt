@@ -37,6 +37,7 @@ class SyncStore(
 ) : LocalSyncStore {
     private val dao = db.budgetDao()
     private val clock = SyncClock(dao, now)
+    private val rows = RowAccess(dao)
 
     /** Todas as linhas sujas (inclui lápides), de todas as tabelas sincronizáveis. */
     override suspend fun pending(): List<SyncRecord> = db.withTransaction {
@@ -111,61 +112,10 @@ class SyncStore(
         sync = SyncMeta(clock.tick(), baseHlc = null, deleted = false, dirty = true),
     )
 
-    private suspend fun row(key: String): SyncedRow<*>? = when (val k = SyncCodec.parseKey(key)) {
-        is RowKey.PlanSettings -> dao.planSettingsRow(k.scope)
-        is RowKey.Bank -> dao.bankFixedCostRow(k.scope, k.id)
-        is RowKey.Card -> dao.cardFixedCostRow(k.scope, k.id)
-        is RowKey.Category -> dao.variableCategoryRow(k.scope, k.id)
-        is RowKey.Installment -> dao.installmentRow(k.scope, k.id)
-        is RowKey.ClosedMonth -> dao.closedMonthRow(k.month)
-        is RowKey.Income -> dao.incomeEntryRow(k.id)
-        is RowKey.Expense -> dao.expenseRow(k.id)
-        is RowKey.BillPayment -> dao.billPaymentRow(k.month, k.fixedCostId)
-        is RowKey.BillSkip -> dao.billSkipRow(k.month, k.fixedCostId)
-        is RowKey.AllocationMark -> dao.allocationMarkRow(k.month, k.allocation)
-        is RowKey.MonthStatus -> dao.monthStatusRow(k.month)
-        is RowKey.Proposal -> dao.proposalRow(k.key)
-        is RowKey.ConflictNotice -> dao.conflictNoticeRow(k.key)
-        null -> null
-    }
+    private suspend fun row(key: String): SyncedRow<*>? = rows.row(key)
+    private fun recordOf(row: SyncedRow<*>): SyncRecord = RowAccess.recordOf(row)
+    private suspend fun write(row: SyncedRow<*>) = rows.write(row)
 
-    private fun recordOf(row: SyncedRow<*>): SyncRecord = when (row) {
-        is PlanSettingsEntity -> SyncCodec.record(row)
-        is BankFixedCostEntity -> SyncCodec.record(row)
-        is CardFixedCostEntity -> SyncCodec.record(row)
-        is VariableCategoryEntity -> SyncCodec.record(row)
-        is InstallmentEntity -> SyncCodec.record(row)
-        is ClosedMonthEntity -> SyncCodec.record(row)
-        is IncomeEntryEntity -> SyncCodec.record(row)
-        is ExpenseEntity -> SyncCodec.record(row)
-        is BillPaymentEntity -> SyncCodec.record(row)
-        is BillSkipEntity -> SyncCodec.record(row)
-        is AllocationMarkEntity -> SyncCodec.record(row)
-        is MonthStatusEntity -> SyncCodec.record(row)
-        is ProposalEntity -> SyncCodec.record(row)
-        is ConflictNoticeEntity -> SyncCodec.record(row)
-        else -> error("Linha de tipo desconhecido: ${row::class}")
-    }
-
-    private suspend fun write(row: SyncedRow<*>) {
-        when (row) {
-            is PlanSettingsEntity -> dao.upsertPlanSettings(listOf(row))
-            is BankFixedCostEntity -> dao.upsertBankFixedCosts(listOf(row))
-            is CardFixedCostEntity -> dao.upsertCardFixedCosts(listOf(row))
-            is VariableCategoryEntity -> dao.upsertVariableCategories(listOf(row))
-            is InstallmentEntity -> dao.upsertInstallments(listOf(row))
-            is ClosedMonthEntity -> dao.upsertClosedMonths(listOf(row))
-            is IncomeEntryEntity -> dao.upsertIncomeEntries(listOf(row))
-            is ExpenseEntity -> dao.upsertExpenses(listOf(row))
-            is BillPaymentEntity -> dao.upsertBillPayments(listOf(row))
-            is BillSkipEntity -> dao.upsertBillSkips(listOf(row))
-            is AllocationMarkEntity -> dao.upsertAllocationMarks(listOf(row))
-            is MonthStatusEntity -> dao.upsertMonthStatuses(listOf(row))
-            is ProposalEntity -> dao.upsertProposals(listOf(row))
-            is ConflictNoticeEntity -> dao.upsertConflictNotices(listOf(row))
-            else -> error("Linha de tipo desconhecido: ${row::class}")
-        }
-    }
 
     // ---------- LocalSyncStore (usado pelo SyncEngine) ----------
 

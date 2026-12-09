@@ -60,7 +60,7 @@ internal data class PlanSettingsPayload(
 
 @Serializable
 internal data class ProposalPayload(
-    val targetKey: String, val proposerDeviceId: String, val proposalBaseHlc: String?, val proposalDeleted: Boolean,
+    val targetKey: String, val proposerDeviceId: String, val proposerName: String = "", val proposalBaseHlc: String?, val proposalDeleted: Boolean,
     val payload: String?, val status: String,
 )
 
@@ -101,6 +101,26 @@ object SyncCodec {
 
     private inline fun <reified P> encode(payload: P): String = json.encodeToString(payload)
     private inline fun <reified P> decode(text: String): P = json.decodeFromString(text)
+
+    /** Conteúdo de um payload como o DTO do tipo (só para descrever na tela); nulo se ilegível ou de tipo sem conteúdo. */
+    internal fun decodePayload(key: RowKey, text: String): Any? = try {
+        when (key) {
+            is RowKey.PlanSettings -> decode<PlanSettingsPayload>(text)
+            is RowKey.Bank -> decode<BankPayload>(text)
+            is RowKey.Card -> decode<CardPayload>(text)
+            is RowKey.Category -> decode<CategoryPayload>(text)
+            is RowKey.Installment -> decode<InstallmentPayload>(text)
+            is RowKey.ClosedMonth, is RowKey.BillSkip, is RowKey.AllocationMark -> PresencePayload()
+            is RowKey.Income -> decode<IncomePayload>(text)
+            is RowKey.Expense -> decode<ExpensePayload>(text)
+            is RowKey.BillPayment -> decode<BillPaymentPayload>(text)
+            is RowKey.MonthStatus -> decode<MonthStatusPayload>(text)
+            is RowKey.Proposal -> decode<ProposalPayload>(text)
+            is RowKey.ConflictNotice -> decode<ConflictPayload>(text)
+        }
+    } catch (e: RuntimeException) {
+        null
+    }
 
     // ---- Chaves ----
 
@@ -183,7 +203,7 @@ object SyncCodec {
     fun record(e: AllocationMarkEntity) = record(keyOf(e), RecordKind.DATA, e.sync) { encode(PresencePayload()) }
     fun record(e: MonthStatusEntity) = record(keyOf(e), RecordKind.DATA, e.sync) { encode(MonthStatusPayload(e.incomeComplete)) }
     fun record(e: ProposalEntity) = record(keyOf(e), RecordKind.PROPOSAL, e.sync) {
-        encode(ProposalPayload(e.targetKey, e.proposerDeviceId, e.proposalBaseHlc?.encode(), e.proposalDeleted, e.payload, e.status.name))
+        encode(ProposalPayload(e.targetKey, e.proposerDeviceId, e.proposerName, e.proposalBaseHlc?.encode(), e.proposalDeleted, e.payload, e.status.name))
     }
     fun record(e: ConflictNoticeEntity) = record(keyOf(e), RecordKind.DATA, e.sync) {
         encode(
@@ -265,10 +285,10 @@ object SyncCodec {
                 { p: MonthStatusPayload -> MonthStatusEntity(rowKey.month, p.incomeComplete, meta) },
             ) { decode(it) }
             is RowKey.Proposal -> build(
-                { ProposalEntity(rowKey.key, "", "", null, true, null, ProposalStatus.PENDING, meta) },
+                { ProposalEntity(rowKey.key, "", "", "", null, true, null, ProposalStatus.PENDING, meta) },
                 { p: ProposalPayload ->
                     ProposalEntity(
-                        rowKey.key, p.targetKey, p.proposerDeviceId, p.proposalBaseHlc?.let(Hlc::parse), p.proposalDeleted,
+                        rowKey.key, p.targetKey, p.proposerDeviceId, p.proposerName, p.proposalBaseHlc?.let(Hlc::parse), p.proposalDeleted,
                         p.payload, ProposalStatus.valueOf(p.status), meta,
                     )
                 },

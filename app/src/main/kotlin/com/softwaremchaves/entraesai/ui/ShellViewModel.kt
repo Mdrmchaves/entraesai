@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.softwaremchaves.entraesai.data.BudgetRepository
 import com.softwaremchaves.entraesai.domain.MonthPeriod
+import com.softwaremchaves.entraesai.domain.sync.DeviceRole
 import java.time.YearMonth
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,6 +38,11 @@ class ShellViewModel(repository: BudgetRepository) : ViewModel() {
     val selectedMonth: StateFlow<YearMonth?> = combine(chosen, repository.openMonth, months) { chosen, open, list ->
         chosen?.takeIf { it in list } ?: open
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** Ponto na aba Plano: o dono tem propostas esperando. */
+    val planBadge: StateFlow<Boolean> = combine(repository.syncRole, repository.pendingProposalCount) { role, n ->
+        role == DeviceRole.OWNER && n > 0
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     val header: StateFlow<Header?> = selectedMonth.filterNotNull()
         .flatMapLatest { month -> repository.monthState(month).filterNotNull() }

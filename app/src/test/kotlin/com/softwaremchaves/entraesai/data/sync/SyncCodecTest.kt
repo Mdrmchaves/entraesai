@@ -57,7 +57,7 @@ class SyncCodecTest {
             BillSkipEntity(oct, "b2", sync),
             AllocationMarkEntity(oct, AllocationKind.OFFERING, sync),
             MonthStatusEntity(oct, true, sync),
-            ProposalEntity("proposal/plan/current/bank/b1/dev-b", "plan/current/bank/b1", "dev-b", base, false, "{\"x\":1}", ProposalStatus.PENDING, sync),
+            ProposalEntity("proposal/plan/current/bank/b1/dev-b", "plan/current/bank/b1", "dev-b", "Celular da Ana", base, false, "{\"x\":1}", ProposalStatus.PENDING, sync),
             ConflictNoticeEntity("conflict/expense/l1/${base.encode()}", "expense/l1", RecordKind.DATA, hlc, false, "{\"a\":1}", base, true, null, false, sync),
         )
         return list.map { it to SyncStoreAccess.record(it) }

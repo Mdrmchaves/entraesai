@@ -11,6 +11,11 @@ import com.softwaremchaves.entraesai.data.backup.toDomain
 import com.softwaremchaves.entraesai.data.backup.toDto
 import com.softwaremchaves.entraesai.data.db.AppDatabase
 import com.softwaremchaves.entraesai.data.db.AppStateEntity
+import com.softwaremchaves.entraesai.data.db.BankFixedCostEntity
+import com.softwaremchaves.entraesai.data.db.CardFixedCostEntity
+import com.softwaremchaves.entraesai.data.db.ConflictNoticeEntity
+import com.softwaremchaves.entraesai.data.db.ProposalEntity
+import com.softwaremchaves.entraesai.data.db.VariableCategoryEntity
 import com.softwaremchaves.entraesai.data.db.ClosedMonthEntity
 import com.softwaremchaves.entraesai.data.db.MonthStatusEntity
 import com.softwaremchaves.entraesai.data.db.SCOPE_CURRENT
@@ -24,7 +29,20 @@ import com.softwaremchaves.entraesai.data.db.settingsEntity
 import com.softwaremchaves.entraesai.data.db.toDomain
 import com.softwaremchaves.entraesai.data.db.toEntity
 import com.softwaremchaves.entraesai.data.db.variableCategoryEntities
+import com.softwaremchaves.entraesai.data.sync.RowAccess
 import com.softwaremchaves.entraesai.data.sync.SyncClock
+import com.softwaremchaves.entraesai.data.sync.SyncCodec
+import com.softwaremchaves.entraesai.domain.sync.Conflict
+import com.softwaremchaves.entraesai.domain.sync.DeviceRole
+import com.softwaremchaves.entraesai.domain.sync.Proposal
+import com.softwaremchaves.entraesai.domain.sync.ProposalStatus
+import com.softwaremchaves.entraesai.domain.sync.SyncRecord
+import com.softwaremchaves.entraesai.domain.sync.approve
+import com.softwaremchaves.entraesai.domain.sync.canUndo
+import com.softwaremchaves.entraesai.domain.sync.proposeDelete
+import com.softwaremchaves.entraesai.domain.sync.proposeEdit
+import com.softwaremchaves.entraesai.domain.sync.reject
+import com.softwaremchaves.entraesai.domain.sync.undo
 import com.softwaremchaves.entraesai.domain.AllocationKind
 import com.softwaremchaves.entraesai.domain.AllocationMark
 import com.softwaremchaves.entraesai.domain.BillPayment
@@ -95,6 +113,7 @@ class BudgetRepository(
 ) {
     private val dao = db.budgetDao()
     private val clock = SyncClock(dao)
+    private val rows = RowAccess(dao)
 
     /** Transação de escrita; só depois do commit avisa que há o que sincronizar. */
     private suspend fun <T> write(block: suspend () -> T): T = db.withTransaction { block() }.also { onLocalChange() }
@@ -122,6 +141,51 @@ class BudgetRepository(
             if (existing != null) null else content.withSync(SyncMeta(Hlc.MIN, baseHlc = null, deleted = false, dirty = dirty))
 
         override suspend fun <E : SyncedRow<E>> drop(existing: E): E? = null
+    }
+
+    /**
+     * Membro (decisão 8): o plano não é gravado, vira proposta. Para cada linha que o diff mudaria grava (ou substitui) a
+     * proposta do aparelho para aquele item, como edição local. Itens iguais ao plano oficial não geram nada.
+     */
+    private inner class ProposePolicy(val deviceId: String, val deviceName: String) : WritePolicy {
+        var created = 0
+
+        override suspend fun <E : SyncedRow<E>> put(existing: E?, content: E): E? {
+            if (existing != null && !existing.sync.deleted && comparable(existing) == comparable(content)) return null
+            val proposed = RowAccess.recordOf(content.withSync(SyncMeta.NONE))
+            val current = existing?.let { RowAccess.recordOf(it) }
+            save(proposeEdit(proposed.key, current, deviceId, proposed.payload!!))
+            return null
+        }
+
+        override suspend fun <E : SyncedRow<E>> drop(existing: E): E? {
+            if (!existing.sync.deleted) save(proposeDelete(RowAccess.recordOf(existing), deviceId))
+            return null
+        }
+
+        private suspend fun save(p: Proposal) {
+            val old = dao.proposalRow(p.key)
+            val content = ProposalEntity(p.key, p.targetKey, p.proposerDeviceId, deviceName, p.baseHlc, p.deleted, p.payload, p.status, SyncMeta.NONE)
+            if (old != null && !old.sync.deleted && old.withSync(SyncMeta.NONE) == content) return
+            dao.upsertProposals(listOf(content.withSync(SyncMeta(clock.tick(), old?.sync?.hlc, deleted = false, dirty = true))))
+            created++
+        }
+    }
+
+    /** Conteúdo sem metadados e sem posição: remover um item reordena os de baixo, e isso não é uma proposta. */
+    @Suppress("UNCHECKED_CAST")
+    private fun <E : SyncedRow<E>> comparable(row: E): E = when (row) {
+        is BankFixedCostEntity -> row.copy(position = 0)
+        is CardFixedCostEntity -> row.copy(position = 0)
+        is VariableCategoryEntity -> row.copy(position = 0)
+        else -> row
+    }.withSync(SyncMeta.NONE) as E
+
+    /** Política do plano: a de edição, ou propostas se este aparelho é membro. */
+    private suspend fun planPolicy(policy: WritePolicy): WritePolicy {
+        val account = dao.syncAccount()
+        if (policy !== edit || account?.role != DeviceRole.MEMBER) return policy
+        return ProposePolicy(clock.deviceId(), account.deviceName)
     }
 
     private suspend fun <E : SyncedRow<E>> put(policy: WritePolicy, existing: E?, content: E, upsert: suspend (List<E>) -> Unit) {
@@ -342,8 +406,9 @@ class BudgetRepository(
      * Lê o plano do mês, aplica [change] e salva numa transação (edições seguidas não se atropelam).
      * Mês aberto: altera o plano atual, que vale também para os próximos. Mês fechado: altera só o
      * plano do escopo dele; o dia de fechamento de mês fechado não muda (criaria buraco entre os meses).
+     * Num aparelho membro nada é gravado no plano: devolve quantas propostas foram criadas (0 se nada mudou).
      */
-    suspend fun updatePlan(month: YearMonth, change: (Plan) -> Plan) = write {
+    suspend fun updatePlan(month: YearMonth, change: (Plan) -> Plan): Int = write {
         periodFor(month) // valida que o mês existe e não é futuro
         if (month == dao.appState()!!.openMonth) {
             writePlan(SCOPE_CURRENT, change(currentPlan()), edit)
@@ -392,13 +457,18 @@ class BudgetRepository(
         }
     }
 
-    /** Grava o plano de um escopo item a item (nada de apagar a tabela inteira). */
-    private suspend fun writePlan(scope: String, plan: Plan, policy: WritePolicy) {
-        put(policy, dao.planSettingsRow(scope), plan.settingsEntity(scope)) { dao.upsertPlanSettings(it) }
-        putList(policy, dao.bankFixedCostsAll(scope), plan.bankFixedCostEntities(scope), { it.id }) { dao.upsertBankFixedCosts(it) }
-        putList(policy, dao.cardFixedCostsAll(scope), plan.cardFixedCostEntities(scope), { it.id }) { dao.upsertCardFixedCosts(it) }
+    /**
+     * Grava o plano de um escopo item a item (nada de apagar a tabela inteira). Num aparelho membro, tudo menos as parcelas
+     * vira proposta (decisão 8). Devolve quantas propostas foram criadas ou substituídas.
+     */
+    private suspend fun writePlan(scope: String, plan: Plan, policy: WritePolicy): Int {
+        val planPolicy = planPolicy(policy)
+        put(planPolicy, dao.planSettingsRow(scope), plan.settingsEntity(scope)) { dao.upsertPlanSettings(it) }
+        putList(planPolicy, dao.bankFixedCostsAll(scope), plan.bankFixedCostEntities(scope), { it.id }) { dao.upsertBankFixedCosts(it) }
+        putList(planPolicy, dao.cardFixedCostsAll(scope), plan.cardFixedCostEntities(scope), { it.id }) { dao.upsertCardFixedCosts(it) }
         putList(policy, dao.installmentsAll(scope), plan.installmentEntities(scope), { it.id }) { dao.upsertInstallments(it) }
-        putList(policy, dao.variableCategoriesAll(scope), plan.variableCategoryEntities(scope), { it.id }) { dao.upsertVariableCategories(it) }
+        putList(planPolicy, dao.variableCategoriesAll(scope), plan.variableCategoryEntities(scope), { it.id }) { dao.upsertVariableCategories(it) }
+        return (planPolicy as? ProposePolicy)?.created ?: 0
     }
 
     private suspend fun planOfScope(scope: String): Plan? = dao.planSettings(scope)?.let {
@@ -410,6 +480,107 @@ class BudgetRepository(
     /** Plano do mês fechado; nulo se o mês não está fechado (ou ainda sem plano). */
     private suspend fun closedPlan(month: YearMonth): Plan? =
         if (dao.closedMonth(month) == null) null else planOfScope(month.toString())
+
+    // ---------- Sync: propostas do plano e avisos de conflito (decisão 8) ----------
+
+    /** Papel deste aparelho no orçamento compartilhado; nulo se não está pareado. */
+    val syncRole: Flow<DeviceRole?> = dao.observeSyncRole().distinctUntilChanged()
+
+    /** Propostas pendentes (o ponto na aba Plano do dono). */
+    val pendingProposalCount: Flow<Int> = dao.observePendingProposalCount()
+
+    /** Conflitos resolvidos pelo sync que ainda não foram dispensados nem desfeitos. */
+    val unresolvedConflictCount: Flow<Int> = dao.observeUnresolvedConflictCount()
+
+    /** Proposta com o item atual que ela quer mudar (nulo se o item não existe). */
+    data class ProposalView(val proposal: ProposalEntity, val current: SyncRecord?, val mine: Boolean) {
+        /** O item mudou depois da proposta: o dono é avisado antes de aprovar. */
+        val isStale: Boolean get() = proposal.toProposal().isStale(current)
+
+        /** Conteúdo atual do item (nulo se não existe ou foi excluído). */
+        val currentPayload: String? get() = current?.takeIf { !it.deleted }?.payload
+    }
+
+    /** Aviso de conflito e se ainda dá para desfazer neste aparelho. */
+    data class ConflictView(val notice: ConflictNoticeEntity, val canUndo: Boolean)
+
+    /** Todas as tabelas que uma proposta ou um conflito podem tocar: qualquer mudança recalcula a lista. */
+    private val syncedTables = arrayOf(
+        "plan_settings", "bank_fixed_cost", "card_fixed_cost", "installment", "variable_category", "income_entry", "expense",
+        "bill_payment", "bill_skip", "allocation_mark", "month_status", "closed_month", "sync_account",
+    )
+
+    /** Propostas vivas (pendentes e decididas), cada uma com o item atual. */
+    val proposals: Flow<List<ProposalView>> =
+        db.invalidationTracker.createFlow("proposal", *syncedTables).map {
+            val mine = clock.deviceId()
+            dao.proposals().map { ProposalView(it, rows.record(it.targetKey), it.proposerDeviceId == mine) }
+        }
+
+    /** Avisos de conflito ainda abertos. */
+    val conflicts: Flow<List<ConflictView>> =
+        db.invalidationTracker.createFlow("conflict_notice", *syncedTables).map {
+            val role = dao.syncAccount()?.role ?: DeviceRole.OWNER
+            dao.unresolvedConflictNotices().map { ConflictView(it, it.toConflict(rows.record(it.recordKey)).canUndo(rows.record(it.recordKey), role)) }
+        }
+
+    private fun SyncedRow<*>.dirtied(): SyncedRow<*> = withSync(sync.copy(dirty = true))
+
+    /** Edição local de uma proposta (decidir, cancelar). */
+    private suspend fun saveProposal(old: ProposalEntity, status: ProposalStatus = old.status, deleted: Boolean = false) {
+        dao.upsertProposals(listOf(old.copy(status = status, sync = SyncMeta(clock.tick(), old.sync.hlc, deleted, dirty = true))))
+    }
+
+    /** Dono aprova: grava o item como edição dele e marca a proposta como aprovada. Só o dono. */
+    suspend fun approveProposal(key: String) = write {
+        val proposal = dao.proposalRow(key)?.takeIf { !it.sync.deleted && it.status == ProposalStatus.PENDING } ?: return@write
+        if (dao.syncAccount()?.role == DeviceRole.MEMBER) throw NotEditableException("Só o dono do orçamento aprova propostas.")
+        val current = rows.record(proposal.targetKey)
+        val (record, decided) = proposal.toProposal().approve(current, clock.tick())
+        SyncCodec.toEntity(record, rows.row(proposal.targetKey), System.currentTimeMillis())?.let { rows.write(it.dirtied()) }
+        saveProposal(proposal, decided.status)
+    }
+
+    /** Dono recusa: a proposta fica marcada como recusada e o plano não muda. Só o dono. */
+    suspend fun rejectProposal(key: String) = write {
+        val proposal = dao.proposalRow(key)?.takeIf { !it.sync.deleted && it.status == ProposalStatus.PENDING } ?: return@write
+        if (dao.syncAccount()?.role == DeviceRole.MEMBER) throw NotEditableException("Só o dono do orçamento recusa propostas.")
+        saveProposal(proposal, proposal.toProposal().reject().status)
+    }
+
+    /** Membro: cancela uma proposta pendente ou dá OK numa decidida (lápide). */
+    suspend fun dismissProposal(key: String) = write {
+        dao.proposalRow(key)?.takeIf { !it.sync.deleted }?.let { saveProposal(it, deleted = true) }
+    }
+
+    /** Marca o aviso como resolvido (edição local, para sincronizar). */
+    private suspend fun resolveNotice(notice: ConflictNoticeEntity) {
+        dao.upsertConflictNotices(listOf(notice.copy(resolved = true, sync = SyncMeta(clock.tick(), notice.sync.hlc, deleted = false, dirty = true))))
+    }
+
+    /** Dispensar: o conflito fica como está. */
+    suspend fun dismissConflict(key: String) = write {
+        dao.conflictNoticeRow(key)?.takeIf { !it.sync.deleted && !it.resolved }?.let { resolveNotice(it) }
+    }
+
+    /**
+     * Desfazer: grava a versão que perdeu como nova edição (se o registro ainda está como o conflito o deixou e este
+     * aparelho pode gravar o tipo) e marca o aviso como resolvido. Devolve false se não dava mais para desfazer.
+     */
+    suspend fun undoConflict(key: String): Boolean = write {
+        val notice = dao.conflictNoticeRow(key)?.takeIf { !it.sync.deleted && !it.resolved } ?: return@write false
+        val role = dao.syncAccount()?.role ?: DeviceRole.OWNER
+        val current = rows.record(notice.recordKey)
+        val undone = notice.toConflict(current).undo(current, role, clock.tick()) ?: return@write false
+        SyncCodec.toEntity(undone, rows.row(notice.recordKey), System.currentTimeMillis())?.let { rows.write(it.dirtied()) }
+        resolveNotice(notice)
+        true
+    }
+
+    /** Nomes das contas fixas do plano atual, para descrever pagamentos nos avisos de conflito. */
+    suspend fun fixedCostNames(): Map<String, String> = currentPlan().let { plan ->
+        (plan.bankFixedCosts.associate { it.id to it.name }) + plan.cardFixedCosts.associate { it.id to it.name }
+    }
 
     // ---------- Backup ----------
 

@@ -19,7 +19,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge() // desenha atrás das barras do sistema; o Scaffold cuida dos espaços
         val prefs = UiPrefs(this)
         setContent {
-            EntraTheme { AppShell(repository, prefs) }
+            val app = application as EntraESaiApplication
+            EntraTheme { AppShell(repository, prefs, app.syncEngine, app.syncScheduler) }
         }
     }
 
@@ -27,5 +28,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         // A cada volta ao app: cria o seed na primeira vez e faz a virada se o mês mudou.
         lifecycleScope.launch { repository.start(LocalDate.now()) }
+        // Sincroniza ao abrir (e ao voltar para o app); sem pareamento não faz nada.
+        (application as EntraESaiApplication).syncScheduler.syncNow()
     }
 }
