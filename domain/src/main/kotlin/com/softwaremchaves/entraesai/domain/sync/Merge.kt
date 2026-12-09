@@ -45,6 +45,19 @@ fun merge(local: SyncRecord?, remote: SyncRecord): MergeResult {
 }
 
 /**
+ * Mesclagem num aparelho com papel [role]. Igual a [merge], com uma exceção: um baseline local de um tipo
+ * que este aparelho não pode enviar (ex.: o snapshot de mês fechado que o celular do membro criou sozinho
+ * na virada) é provisório e cede a qualquer baseline remoto. Sem isso, o membro poderia ficar para sempre
+ * com o snapshot dele, que nunca chega ao servidor, enquanto os outros usam o do dono.
+ */
+fun mergeAs(role: DeviceRole, local: SyncRecord?, remote: SyncRecord): MergeResult {
+    if (local != null && local != remote && local.hlc.isBaseline && remote.hlc.isBaseline && !role.canWrite(local.kind)) {
+        return MergeResult(remote, null)
+    }
+    return merge(local, remote)
+}
+
+/**
  * Há conflito quando o vencedor não partiu da versão perdedora nem de algo mais novo que ela.
  * Não avisa quando o perdedor é baseline (seed/fechamento automático), quando os dois apagaram ou quando o
  * conteúdo é igual: nada se perdeu.
@@ -57,12 +70,16 @@ private fun conflictOrNull(winner: SyncRecord, loser: SyncRecord): Conflict? {
 }
 
 /** Aplica uma lista de versões recebidas, na ordem dada, sobre o estado local. Útil para testes e para o sync. */
-fun mergeAll(local: Map<String, SyncRecord>, incoming: List<SyncRecord>): MergeBatch {
+fun mergeAll(
+    local: Map<String, SyncRecord>,
+    incoming: List<SyncRecord>,
+    role: DeviceRole = DeviceRole.OWNER,
+): MergeBatch {
     val state = local.toMutableMap()
     val applied = linkedMapOf<String, SyncRecord>()
     val conflicts = linkedMapOf<String, Conflict>()
     for (remote in incoming) {
-        val result = merge(state[remote.key], remote)
+        val result = mergeAs(role, state[remote.key], remote)
         result.apply?.let {
             state[it.key] = it
             applied[it.key] = it

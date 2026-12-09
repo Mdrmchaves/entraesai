@@ -52,6 +52,8 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     testImplementation(libs.kotlin.test.junit)
+    // SQLite de verdade na JVM: o teste da migração 3 -> 4 roda o SQL real sem precisar de aparelho.
+    testImplementation(libs.sqlite.jdbc)
     androidTestImplementation(libs.kotlin.test.junit)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit)

@@ -3,7 +3,12 @@ package com.softwaremchaves.entraesai.data
 import androidx.room.testing.MigrationTestHelper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.softwaremchaves.entraesai.data.backup.encodePlan
 import com.softwaremchaves.entraesai.data.db.AppDatabase
+import com.softwaremchaves.entraesai.data.db.MIGRATION_3_4
+import com.softwaremchaves.entraesai.domain.BankFixedCost
+import com.softwaremchaves.entraesai.domain.Plan
+import com.softwaremchaves.entraesai.domain.VariableCategory
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import org.junit.Rule
@@ -58,5 +63,71 @@ class MigrationTest {
             it.moveToFirst()
             assertEquals(1, it.getInt(0))
         }
+    }
+
+    // Plano da v3: "Variáveis" com previsto > 0 e "Genérico" depois dela.
+    private fun planV3(savings: Long) = Plan(
+        plannedIncomeName = "Salário", plannedIncome = 900_000, savings = savings, leisure = 40_000, cashReserve = 40_000,
+        bankFixedCosts = listOf(BankFixedCost("f1", "Aluguel", 220_000), BankFixedCost("f2", "Água", 12_000, day = 9)),
+        variableCategories = listOf(
+            VariableCategory("v1", "Alimentação básica", 50_000),
+            VariableCategory(Seed.categoryRevision.removedId, "Variáveis", 30_000),
+            VariableCategory(Seed.categoryRevision.targetId, "Genérico", 10_000),
+        ),
+    )
+
+    private fun androidx.sqlite.db.SupportSQLiteDatabase.longs(sql: String): List<Long> =
+        query(sql).use { c -> buildList { while (c.moveToNext()) add(c.getLong(0)) } }
+
+    private fun androidx.sqlite.db.SupportSQLiteDatabase.texts(sql: String): List<String> =
+        query(sql).use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
+
+    @Test
+    fun v3ParaV4MigraOPlanoPorEscopoRevisaCategoriasESujaTudo() {
+        val removed = Seed.categoryRevision.removedId
+        val target = Seed.categoryRevision.targetId
+        helper.createDatabase(name, 3).apply {
+            execSQL("INSERT INTO plan_settings VALUES (1, 'Salário', 900000, 200, 100000, 40000, 40000, NULL)")
+            execSQL("INSERT INTO bank_fixed_cost VALUES ('f1', 'Aluguel', 220000, NULL, 0)")
+            execSQL("INSERT INTO bank_fixed_cost VALUES ('f2', 'Água', 12000, 9, 1)")
+            execSQL("INSERT INTO variable_category VALUES ('v1', 'Alimentação básica', 50000, 0)")
+            execSQL("INSERT INTO variable_category VALUES ('$removed', 'Variáveis', 30000, 1)")
+            execSQL("INSERT INTO variable_category VALUES ('$target', 'Genérico', 10000, 2)")
+            execSQL("INSERT INTO expense VALUES ('x1', 'Mercado', 25000, '2026-10-20', 'v1', 'CARD')")
+            execSQL("INSERT INTO expense VALUES ('x2', 'Diversos', 7000, '2026-10-21', '$removed', 'CASH')")
+            execSQL("INSERT INTO bill_payment VALUES ('2026-10', 'f2', 13500, '2026-10-10')")
+            execSQL("INSERT INTO bill_skip VALUES ('2026-10', 'f1')")
+            execSQL("INSERT INTO closed_month VALUES ('2026-09', ?, 1790000000000)", arrayOf(encodePlan(planV3(95_000))))
+            execSQL("INSERT INTO app_state VALUES (1, '2026-10')")
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(name, 4, true, MIGRATION_3_4)
+
+        // Plano atual: Variáveis somada em Genérico, Reembolsáveis no fim.
+        assertEquals(
+            listOf("v1", target, Seed.categoryRevision.added.id),
+            db.texts("SELECT id FROM variable_category WHERE scope = 'current' ORDER BY position"),
+        )
+        assertEquals(listOf(40_000L), db.longs("SELECT planned FROM variable_category WHERE scope = 'current' AND id = '$target'"))
+        // Snapshot do mês fechado virou linhas com scope = mês, já revistas.
+        assertEquals(listOf(95_000L), db.longs("SELECT savings FROM plan_settings WHERE scope = '2026-09'"))
+        assertEquals(listOf("f1", "f2"), db.texts("SELECT id FROM bank_fixed_cost WHERE scope = '2026-09' ORDER BY position"))
+        assertEquals(
+            listOf("v1", target, Seed.categoryRevision.added.id),
+            db.texts("SELECT id FROM variable_category WHERE scope = '2026-09' ORDER BY position"),
+        )
+        assertEquals(listOf(1_790_000_000_000L), db.longs("SELECT closedAtEpochMillis FROM closed_month WHERE month = '2026-09'"))
+        // Lançamentos de Variáveis foram para Genérico; nada foi perdido.
+        assertEquals(listOf("v1", target), db.texts("SELECT categoryId FROM expense ORDER BY id"))
+        assertEquals(listOf(13_500L), db.longs("SELECT amount FROM bill_payment"))
+        assertEquals(listOf(1L), db.longs("SELECT COUNT(*) FROM bill_skip"))
+        // Tudo sujo, com o mesmo hlc da migração, e o relógio do aparelho já existe.
+        for (table in listOf("plan_settings", "bank_fixed_cost", "variable_category", "expense", "bill_payment", "bill_skip", "closed_month")) {
+            assertEquals(listOf(0L), db.longs("SELECT COUNT(*) FROM $table WHERE dirty = 0 OR deleted = 1 OR baseHlc IS NOT NULL"), table)
+            assertEquals(listOf(1L), db.longs("SELECT COUNT(DISTINCT hlc) FROM $table"), table)
+        }
+        assertEquals(1, db.texts("SELECT deviceId FROM sync_state WHERE id = 1").size)
+        assertEquals(db.texts("SELECT hlc FROM expense LIMIT 1"), db.texts("SELECT lastHlc FROM sync_state WHERE id = 1"))
     }
 }

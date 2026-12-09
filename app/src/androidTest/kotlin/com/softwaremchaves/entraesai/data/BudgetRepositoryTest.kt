@@ -2,7 +2,12 @@ package com.softwaremchaves.entraesai.data
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.softwaremchaves.entraesai.data.backup.BackupFile
 import com.softwaremchaves.entraesai.data.backup.BackupFormatException
+import com.softwaremchaves.entraesai.data.backup.ClosedMonthDto
+import com.softwaremchaves.entraesai.data.backup.encodeBackup
+import com.softwaremchaves.entraesai.data.backup.toDto
+import com.softwaremchaves.entraesai.domain.VariableCategory
 import com.softwaremchaves.entraesai.data.db.AppDatabase
 import com.softwaremchaves.entraesai.domain.AllocationKind
 import com.softwaremchaves.entraesai.domain.BillPayment
@@ -314,5 +319,33 @@ class BudgetRepositoryTest {
         assertTrue(fresh.state(oct).data.isSkipped(agua.id))
         repo.setBillSkipped(oct, agua.id, false)
         assertEquals(octBefore, repo.margin(oct))
+    }
+
+    @Test
+    fun backupAntigoComVariaveisViraGenericoEReembolsaveis() = runBlocking<Unit> {
+        val repo = newRepository()
+        repo.start(oct31)
+        repo.start(LocalDate.of(2026, 11, 2)) // out fechado, nov aberto
+        val r = Seed.categoryRevision
+        val oldPlan = Seed.plan.copy(
+            variableCategories = listOf(
+                VariableCategory("v1", "Alimentação básica", 50_000),
+                VariableCategory(r.removedId, "Variáveis", 30_000),
+                VariableCategory(r.targetId, "Genérico", 10_000),
+            ),
+        )
+        val sep = YearMonth.of(2026, 9)
+        val file = BackupFile(
+            schemaVersion = 3, exportedAt = "2026-11-02T12:00:00Z", openMonth = "2026-11", plan = oldPlan.toDto(),
+            expenses = listOf(Expense("old", "Antigo", 5_000, LocalDate.of(2026, 11, 3), r.removedId, PaymentMethod.CARD).toDto()),
+            closedMonths = listOf(ClosedMonthDto("2026-09", oldPlan.toDto(), "2026-10-01T03:00:00Z")),
+        )
+        repo.importBackup(encodeBackup(file))
+
+        val expectedIds = listOf("v1", r.targetId, r.added.id)
+        assertEquals(expectedIds, repo.plan.first().variableCategories.map { it.id })
+        assertEquals(40_000, repo.plan.first().variableCategories.single { it.id == r.targetId }.planned)
+        assertEquals(expectedIds, repo.state(sep).plan.variableCategories.map { it.id })
+        assertEquals(r.targetId, repo.state(nov).data.expenses.single { it.id == "old" }.categoryId)
     }
 }

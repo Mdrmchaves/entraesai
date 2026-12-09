@@ -1,6 +1,7 @@
 package com.softwaremchaves.entraesai.data
 
 import com.softwaremchaves.entraesai.domain.BankFixedCost
+import com.softwaremchaves.entraesai.domain.CategoryRevision
 import com.softwaremchaves.entraesai.domain.CardFixedCost
 import com.softwaremchaves.entraesai.domain.Expense
 import com.softwaremchaves.entraesai.domain.IncomeEntry
@@ -57,10 +58,13 @@ object Seed {
             VariableCategory(id("v1"), "Alimentação básica"),
             VariableCategory(id("v2"), "Alimentação supérflua"),
             VariableCategory(id("v3"), "Combustível"),
-            VariableCategory(id("v4"), "Variáveis"),
             VariableCategory(id("v5"), "Genérico"),
+            VariableCategory(id("v6"), "Reembolsáveis"),
         ),
     )
+
+    /** Decisão 9: "Variáveis" (v4) sai, os lançamentos e o previsto dela vão para "Genérico" (v5) e "Reembolsáveis" (v6) entra. */
+    val categoryRevision = CategoryRevision(id("v4"), id("v5"), "Genérico", VariableCategory(id("v6"), "Reembolsáveis"))
 
     val incomeEntries = listOf(
         IncomeEntry(id("e1"), "Salário", 900_000, LocalDate.of(2026, 10, 5)),
@@ -71,8 +75,8 @@ object Seed {
 
     private val lastDay = LocalDate.of(2026, 10, 31)
     val expenses = listOf(
-        Expense(id("l1"), "Acumulado até aqui (planilha)", 25_000, lastDay, plan.variableCategories[0].id, PaymentMethod.CARD),
-        Expense(id("l2"), "Acumulado até aqui (planilha)", 12_000, lastDay, plan.variableCategories[2].id, PaymentMethod.CARD),
-        Expense(id("l3"), "Acumulado até aqui (planilha)", 4_500, lastDay, plan.variableCategories[4].id, PaymentMethod.CARD),
+        Expense(id("l1"), "Acumulado até aqui (planilha)", 25_000, lastDay, id("v1"), PaymentMethod.CARD),
+        Expense(id("l2"), "Acumulado até aqui (planilha)", 12_000, lastDay, id("v3"), PaymentMethod.CARD),
+        Expense(id("l3"), "Acumulado até aqui (planilha)", 4_500, lastDay, id("v5"), PaymentMethod.CARD),
     )
 }

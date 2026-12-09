@@ -94,6 +94,22 @@ class MergeTest {
     }
 
     @Test
+    fun `snapshot provisorio do membro cede ao do dono, mesmo perdendo no desempate`() {
+        val mine = SyncRecord.baseline("plan/2026-11/settings", RecordKind.PLAN, "snapshot Z") // ganharia pelo conteúdo
+        val owners = SyncRecord.baseline("plan/2026-11/settings", RecordKind.PLAN, "snapshot A")
+        assertEquals(MergeResult(owners, null), mergeAs(DeviceRole.MEMBER, mine, owners))
+        // O dono segue a regra normal.
+        assertEquals(MergeResult(null, null), mergeAs(DeviceRole.OWNER, mine, owners))
+        // Baseline de tipo que o membro pode enviar (parcela) segue a regra normal.
+        val instMine = SyncRecord.baseline("installment/2026-11/tv", RecordKind.INSTALLMENT, "Z")
+        val instRemote = SyncRecord.baseline("installment/2026-11/tv", RecordKind.INSTALLMENT, "A")
+        assertEquals(MergeResult(null, null), mergeAs(DeviceRole.MEMBER, instMine, instRemote))
+        // Edição real local continua vencendo o baseline remoto.
+        val edited = mine.edited(hlc(500, "dono"), "editado")
+        assertEquals(MergeResult(null, null), mergeAs(DeviceRole.MEMBER, edited, owners))
+    }
+
+    @Test
     fun `pagar a mesma conta nos dois celulares e conflito de criacao`() {
         val k = "bill_payment/2026-12/agua"
         val mine = SyncRecord.created(k, RecordKind.DATA, hlc(100, "a"), "120,00")
