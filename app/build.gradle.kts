@@ -20,6 +20,21 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    buildTypes {
+        // Instalação de testes, ao lado do app de verdade: outro id, nome "Entra&Sai DEBUG" e ícone de obra
+        // (src/debug). Os testes de aparelho rodam aqui e podem apagar estes dados à vontade.
+        debug {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+        }
+        // O app de verdade (uso pessoal, sem loja): mesmo id de antes e assinado com a chave debug desta máquina,
+        // para `installRelease` atualizar o app já instalado sem desinstalar (e sem perder os dados).
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
+
     buildFeatures {
         compose = true
     }

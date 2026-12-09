@@ -159,8 +159,10 @@ fun PlanScreen(viewModel: PlanViewModel, backup: BackupViewModel, contentPadding
         }
         item {
             Section("Previsto de variáveis por mês") {
-                ItemList(plan.variableCategories.map { it.id }) { i ->
-                    val v = plan.variableCategories[i]
+                // Reembolsáveis não tem previsto: fica fora da conta (decisão 9).
+                val planned = plan.variableCategories.filter { !it.isReimbursable }
+                ItemList(planned.map { it.id }) { i ->
+                    val v = planned[i]
                     Labeled(v.name) { MoneyCommit(v.planned) { viewModel.setPlannedVariable(v.id, it) } }
                 }
                 GhostButton("Usar gastos deste mês como previsto", viewModel::useActualAsPlanned, Modifier.padding(top = 12.dp), small = true)

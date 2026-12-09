@@ -516,7 +516,9 @@ private fun VariablesCard(s: MonthUiState) {
                 SpaceRow {
                     Column(Modifier.weight(1f)) {
                         Text(cat.category.name)
-                        Muted("${cat.count} ${if (cat.count == 1) "lançamento" else "lançamentos"}")
+                        val count = "${cat.count} ${if (cat.count == 1) "lançamento" else "lançamentos"}"
+                        // Reembolsáveis aparece para saber quanto cobrar, mas não entra na conta (decisão 9).
+                        Muted(if (cat.category.isReimbursable) "$count · a cobrar, fora da conta" else count)
                     }
                     Money(brl(cat.spent))
                     if (cat.category.planned > 0) Muted("de ${brl(cat.category.planned)}")

@@ -110,6 +110,7 @@ class AddViewModel(private val repository: BudgetRepository, selectedMonth: Flow
                 val r = calculateMonth(open.plan, open.data)
                 val tail = when {
                     expense.isLeisure -> "Desfrute em ${brl(r.leisureSpent)} de ${brl(open.plan.leisure)}."
+                    expense.isReimbursable -> "A cobrar no mês: ${brl(r.reimbursableSpent)} (fora da conta)."
                     method == PaymentMethod.CARD ->
                         "Cartão em ${cardUsage(r).basisPoints?.let(::percentOneDecimal) ?: "∞"}% do teto."
                     else -> "Descontado do capital de giro."

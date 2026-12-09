@@ -8,6 +8,7 @@ import com.softwaremchaves.entraesai.domain.IncomeEntry
 import com.softwaremchaves.entraesai.domain.Installment
 import com.softwaremchaves.entraesai.domain.PaymentMethod
 import com.softwaremchaves.entraesai.domain.Plan
+import com.softwaremchaves.entraesai.domain.REIMBURSABLE_CATEGORY_ID
 import com.softwaremchaves.entraesai.domain.VariableCategory
 import java.time.LocalDate
 import java.time.YearMonth
@@ -59,12 +60,12 @@ object Seed {
             VariableCategory(id("v2"), "Alimentação supérflua"),
             VariableCategory(id("v3"), "Combustível"),
             VariableCategory(id("v5"), "Genérico"),
-            VariableCategory(id("v6"), "Reembolsáveis"),
+            VariableCategory(REIMBURSABLE_CATEGORY_ID, "Reembolsáveis"),
         ),
     )
 
-    /** Decisão 9: "Variáveis" (v4) sai, os lançamentos e o previsto dela vão para "Genérico" (v5) e "Reembolsáveis" (v6) entra. */
-    val categoryRevision = CategoryRevision(id("v4"), id("v5"), "Genérico", VariableCategory(id("v6"), "Reembolsáveis"))
+    /** Decisão 9: "Variáveis" (v4) sai, os lançamentos e o previsto dela vão para "Genérico" (v5) e "Reembolsáveis" (id fixo) entra. */
+    val categoryRevision = CategoryRevision(id("v4"), id("v5"), "Genérico", VariableCategory(REIMBURSABLE_CATEGORY_ID, "Reembolsáveis"))
 
     val incomeEntries = listOf(
         IncomeEntry(id("e1"), "Salário", 900_000, LocalDate.of(2026, 10, 5)),
