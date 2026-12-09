@@ -25,11 +25,12 @@ import androidx.room.TypeConverters
         SyncStateEntity::class,
         ProposalEntity::class,
         ConflictNoticeEntity::class,
+        SyncAccountEntity::class,
     ],
     version = 4,
     exportSchema = true,
     // v2: plan_settings.closingDay. v3: tabela bill_skip. O Room gera as migrações comparando os esquemas em app/schemas.
-    // v4 (sync): metadados de sync, lápides, plano com escopo e tabelas novas; migração manual em Migrations.kt.
+    // v4 (sync): metadados de sync, lápides, plano com escopo, conta do aparelho e tabelas novas; migração manual em Migrations.kt.
     autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
 )
 @TypeConverters(Converters::class)

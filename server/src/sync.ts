@@ -2,7 +2,8 @@ import type { AuthDevice } from "./auth";
 import { bad, json, readJson, type Env } from "./util";
 
 const KINDS = ["plan", "installment", "data", "proposal"] as const;
-const HLC_RE = /^\d{15}-\d{6}-[A-Za-z0-9-]{1,64}$/;
+// deviceId pode ser vazio: o HLC mínimo (baseline do seed) é "000000000000000-000000-".
+const HLC_RE = /^\d{15}-\d{6}-[A-Za-z0-9-]{0,64}$/;
 const B64_RE = /^[A-Za-z0-9+/_-]*={0,2}$/;
 const MAX_RECORDS = 500;
 const MAX_BLOB_BYTES = 64 * 1024;

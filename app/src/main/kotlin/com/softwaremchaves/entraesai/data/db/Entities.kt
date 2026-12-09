@@ -7,6 +7,7 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.softwaremchaves.entraesai.domain.AllocationKind
 import com.softwaremchaves.entraesai.domain.PaymentMethod
+import com.softwaremchaves.entraesai.domain.sync.DeviceRole
 import com.softwaremchaves.entraesai.domain.sync.Hlc
 import com.softwaremchaves.entraesai.domain.sync.ProposalStatus
 import com.softwaremchaves.entraesai.domain.sync.RecordKind
@@ -237,3 +238,20 @@ data class ConflictNoticeEntity(
 ) : SyncedRow<ConflictNoticeEntity> {
     override fun withSync(sync: SyncMeta) = copy(sync = sync)
 }
+
+/** Conta do aparelho no servidor de sync (decisão 8). Local; a linha só existe quando pareado. Token e chave vão selados. */
+@Entity(tableName = "sync_account")
+data class SyncAccountEntity(
+    @PrimaryKey val id: Int = 1,
+    val serverUrl: String,
+    val budgetId: String,
+    /** Id do aparelho NO SERVIDOR (diferente do deviceId do HLC em sync_state). */
+    val deviceId: String,
+    val deviceName: String,
+    val role: DeviceRole,
+    val sealedToken: String,
+    val sealedKey: String,
+    val lastSeq: Long,
+    val lastSyncAtMillis: Long?,
+    val lastError: String?,
+)

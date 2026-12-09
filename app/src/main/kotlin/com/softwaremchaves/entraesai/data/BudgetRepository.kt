@@ -88,9 +88,16 @@ private interface WritePolicy {
  * excluir grava uma lápide; gravar o mesmo conteúdo que já existe não grava nada. O plano é gravado item a item,
  * com escopo ("current" ou o mês). Leituras ignoram lápides.
  */
-class BudgetRepository(private val db: AppDatabase) {
+class BudgetRepository(
+    private val db: AppDatabase,
+    /** Avisa o agendador do sync depois de cada escrita local (default: nada; o app não pareado não muda). */
+    private val onLocalChange: () -> Unit = {},
+) {
     private val dao = db.budgetDao()
     private val clock = SyncClock(dao)
+
+    /** Transação de escrita; só depois do commit avisa que há o que sincronizar. */
+    private suspend fun <T> write(block: suspend () -> T): T = db.withTransaction { block() }.also { onLocalChange() }
 
     // ---------- Política de gravação ----------
 
@@ -145,7 +152,7 @@ class BudgetRepository(private val db: AppDatabase) {
      * Chamar na abertura do app: cria o seed na primeira vez e faz a virada de mês
      * (fecha os meses que ficaram para trás copiando o plano atual para o escopo de cada mês).
      */
-    suspend fun start(today: LocalDate, now: Instant = Instant.now()): YearMonth = db.withTransaction {
+    suspend fun start(today: LocalDate, now: Instant = Instant.now()): YearMonth = write {
         if (dao.appState() == null) seed()
         val state = dao.appState()!!
         val turn = rollover(state.openMonth, today, currentPlan().closingDay)
@@ -276,38 +283,38 @@ class BudgetRepository(private val db: AppDatabase) {
         if (date != null && date !in period) throw DateOutsidePeriodException(period)
     }
 
-    suspend fun saveExpense(month: YearMonth, expense: Expense) = db.withTransaction {
+    suspend fun saveExpense(month: YearMonth, expense: Expense) = write {
         requireEditable(month, expense.date)
         put(edit, dao.expenseRow(expense.id), expense.toEntity()) { dao.upsertExpenses(it) }
     }
 
-    suspend fun deleteExpense(expense: Expense) = db.withTransaction {
+    suspend fun deleteExpense(expense: Expense) = write {
         drop(edit, dao.expenseRow(expense.id)) { dao.upsertExpenses(it) }
     }
 
-    suspend fun saveIncomeEntry(month: YearMonth, entry: IncomeEntry) = db.withTransaction {
+    suspend fun saveIncomeEntry(month: YearMonth, entry: IncomeEntry) = write {
         requireEditable(month, entry.date)
         put(edit, dao.incomeEntryRow(entry.id), entry.toEntity()) { dao.upsertIncomeEntries(it) }
     }
 
-    suspend fun deleteIncomeEntry(entry: IncomeEntry) = db.withTransaction {
+    suspend fun deleteIncomeEntry(entry: IncomeEntry) = write {
         drop(edit, dao.incomeEntryRow(entry.id)) { dao.upsertIncomeEntries(it) }
     }
 
-    suspend fun setIncomeComplete(month: YearMonth, complete: Boolean) = db.withTransaction {
+    suspend fun setIncomeComplete(month: YearMonth, complete: Boolean) = write {
         requireEditable(month)
         put(edit, dao.monthStatusRow(month), MonthStatusEntity(month, complete, SyncMeta.NONE)) { dao.upsertMonthStatuses(it) }
     }
 
     /** Pagar põe lápide na dispensa do mesmo (mês, conta), se houver. */
-    suspend fun payBill(payment: BillPayment) = db.withTransaction {
+    suspend fun payBill(payment: BillPayment) = write {
         requireEditable(payment.month, payment.date)
         drop(edit, dao.billSkipRow(payment.month, payment.fixedCostId)) { dao.upsertBillSkips(it) }
         put(edit, dao.billPaymentRow(payment.month, payment.fixedCostId), payment.toEntity()) { dao.upsertBillPayments(it) }
     }
 
     /** Dispensa (ou volta a cobrar) uma conta fixa só em [month]. Dispensar põe lápide no pagamento do mês, se houver. */
-    suspend fun setBillSkipped(month: YearMonth, fixedCostId: String, skipped: Boolean) = db.withTransaction {
+    suspend fun setBillSkipped(month: YearMonth, fixedCostId: String, skipped: Boolean) = write {
         requireEditable(month)
         if (skipped) {
             drop(edit, dao.billPaymentRow(month, fixedCostId)) { dao.upsertBillPayments(it) }
@@ -317,11 +324,11 @@ class BudgetRepository(private val db: AppDatabase) {
         }
     }
 
-    suspend fun undoBillPayment(month: YearMonth, fixedCostId: String) = db.withTransaction {
+    suspend fun undoBillPayment(month: YearMonth, fixedCostId: String) = write {
         drop(edit, dao.billPaymentRow(month, fixedCostId)) { dao.upsertBillPayments(it) }
     }
 
-    suspend fun setAllocationMark(month: YearMonth, kind: AllocationKind, marked: Boolean) = db.withTransaction {
+    suspend fun setAllocationMark(month: YearMonth, kind: AllocationKind, marked: Boolean) = write {
         requireEditable(month)
         val existing = dao.allocationMarkRow(month, kind)
         if (marked) put(edit, existing, AllocationMark(month, kind).toEntity()) { dao.upsertAllocationMarks(it) }
@@ -329,14 +336,14 @@ class BudgetRepository(private val db: AppDatabase) {
     }
 
     /** Salva o plano atual inteiro (é pequeno; a ordem das listas vira a posição). Meses fechados não mudam. */
-    suspend fun savePlan(plan: Plan) = db.withTransaction { writePlan(SCOPE_CURRENT, plan, edit) }
+    suspend fun savePlan(plan: Plan) = write { writePlan(SCOPE_CURRENT, plan, edit) }
 
     /**
      * Lê o plano do mês, aplica [change] e salva numa transação (edições seguidas não se atropelam).
      * Mês aberto: altera o plano atual, que vale também para os próximos. Mês fechado: altera só o
      * plano do escopo dele; o dia de fechamento de mês fechado não muda (criaria buraco entre os meses).
      */
-    suspend fun updatePlan(month: YearMonth, change: (Plan) -> Plan) = db.withTransaction {
+    suspend fun updatePlan(month: YearMonth, change: (Plan) -> Plan) = write {
         periodFor(month) // valida que o mês existe e não é futuro
         if (month == dao.appState()!!.openMonth) {
             writePlan(SCOPE_CURRENT, change(currentPlan()), edit)
@@ -355,7 +362,7 @@ class BudgetRepository(private val db: AppDatabase) {
      * fechados seguintes em que cobra e no plano atual (ver installmentAddMonths).
      * Devolve os meses alterados, em ordem.
      */
-    suspend fun addInstallment(month: YearMonth, installment: Installment): List<YearMonth> = db.withTransaction {
+    suspend fun addInstallment(month: YearMonth, installment: Installment): List<YearMonth> = write {
         periodFor(month)
         val open = dao.appState()!!.openMonth
         val closed = dao.closedMonths()
@@ -365,7 +372,7 @@ class BudgetRepository(private val db: AppDatabase) {
     }
 
     /** Remove a parcela de [month] e de todos os meses seguintes, incluindo o plano atual. Devolve os meses alterados. */
-    suspend fun removeInstallment(month: YearMonth, id: String): List<YearMonth> = db.withTransaction {
+    suspend fun removeInstallment(month: YearMonth, id: String): List<YearMonth> = write {
         periodFor(month)
         val open = dao.appState()!!.openMonth
         val closed = dao.closedMonths()
@@ -437,7 +444,7 @@ class BudgetRepository(private val db: AppDatabase) {
     suspend fun importBackup(text: String): ImportSummary {
         val file = decodeBackup(text) // valida tudo antes de abrir a transação
         val revision = Seed.categoryRevision
-        return db.withTransaction {
+        return write {
             val open = dao.appState()!!.openMonth
             writePlan(SCOPE_CURRENT, revision.apply(file.plan.toDomain()), edit)
             file.incomeEntries.map { it.toDomain() }.forEach {

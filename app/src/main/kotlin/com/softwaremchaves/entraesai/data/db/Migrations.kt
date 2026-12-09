@@ -96,6 +96,10 @@ private val CREATE_MONTH_STATUS = create("`month` TEXT NOT NULL, `incomeComplete
 private val CREATE_CLOSED_MONTH = create("`month` TEXT NOT NULL, `closedAtEpochMillis` INTEGER NOT NULL", "`month`")
 private const val CREATE_SYNC_STATE =
     "CREATE TABLE IF NOT EXISTS `sync_state` (`id` INTEGER NOT NULL, `deviceId` TEXT NOT NULL, `lastHlc` TEXT NOT NULL, PRIMARY KEY(`id`))"
+private const val CREATE_SYNC_ACCOUNT =
+    "CREATE TABLE IF NOT EXISTS `sync_account` (`id` INTEGER NOT NULL, `serverUrl` TEXT NOT NULL, `budgetId` TEXT NOT NULL, `deviceId` TEXT NOT NULL, " +
+        "`deviceName` TEXT NOT NULL, `role` TEXT NOT NULL, `sealedToken` TEXT NOT NULL, `sealedKey` TEXT NOT NULL, `lastSeq` INTEGER NOT NULL, " +
+        "`lastSyncAtMillis` INTEGER, `lastError` TEXT, PRIMARY KEY(`id`))"
 private val CREATE_PROPOSAL = create(
     "`key` TEXT NOT NULL, `targetKey` TEXT NOT NULL, `proposerDeviceId` TEXT NOT NULL, `proposalBaseHlc` TEXT, " +
         "`proposalDeleted` INTEGER NOT NULL, `payload` TEXT, `status` TEXT NOT NULL",
@@ -115,7 +119,7 @@ private const val CURRENT = SCOPE_CURRENT
  *    Toda linha migrada sai com hlc de migração, dirty = 1 (são dados reais e sobem no primeiro sync).
  * 2. O plano atual vira scope 'current'; o JSON de cada mês fechado vira linhas do plano com scope = mês.
  * 3. "Variáveis" sai e "Reembolsáveis" entra, no plano atual, nos snapshots e nos lançamentos.
- * 4. Cria sync_state (deviceId novo), proposal e conflict_notice.
+ * 4. Cria sync_state (deviceId novo), proposal, conflict_notice e sync_account (vazia: só tem linha quando pareado).
  */
 fun migrateV3toV4(sql: MigrationSql, deviceId: String, nowMillis: Long) {
     val hlc = Hlc(nowMillis, 0, deviceId).encode()
@@ -190,6 +194,7 @@ fun migrateV3toV4(sql: MigrationSql, deviceId: String, nowMillis: Long) {
     sql.exec("INSERT INTO sync_state (id, deviceId, lastHlc) VALUES (1, ?, ?)", deviceId, hlc)
     sql.exec(CREATE_PROPOSAL)
     sql.exec(CREATE_CONFLICT_NOTICE)
+    sql.exec(CREATE_SYNC_ACCOUNT)
 }
 
 // Só as categorias importam para a revisão; o resto do Plan é preenchimento.

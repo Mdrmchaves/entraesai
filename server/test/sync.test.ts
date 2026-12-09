@@ -4,6 +4,13 @@ import { call, createBudget, hlc, joinMember, rec, sync } from "./helpers";
 const T = 1_700_000_000_000;
 
 describe("sync", () => {
+  it("aceita o HLC minimo (baseline do seed, deviceId vazio)", async () => {
+    const b = await createBudget();
+    const r = await sync(b.token, 0, [rec("plan/current/settings", "plan", "000000000000000-000000-")]);
+    expect(r.status).toBe(200);
+    expect(r.body.accepted).toEqual(["plan/current/settings"]);
+  });
+
   it("dono grava plan, devolve registro e seq cresce", async () => {
     const b = await createBudget();
     const r = await sync(b.token, 0, [rec("plan/a", "plan", hlc(T)), rec("plan/b", "plan", hlc(T, 1))]);

@@ -150,6 +150,7 @@ class MigrationV3ToV4Test {
         assertEquals(listOf(listOf(1L, "dev-1", migHlc)), c.rows("SELECT id, deviceId, lastHlc FROM sync_state"))
         assertEquals(0, c.count("proposal"))
         assertEquals(0, c.count("conflict_notice"))
+        assertEquals(0, c.count("sync_account"))
         val tables = c.rows("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").map { it[0] as String }.toSet()
         val expected = database(4)["entities"]!!.jsonArray.map { it.jsonObject["tableName"]!!.jsonPrimitive.content }.toSet()
         assertEquals(expected, tables)

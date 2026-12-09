@@ -105,6 +105,48 @@ interface BudgetDao {
     @Query("SELECT * FROM sync_state WHERE id = 1") suspend fun syncState(): SyncStateEntity?
     @Upsert suspend fun upsertSyncState(state: SyncStateEntity)
 
+    // ---- Conta do aparelho no servidor (local) ----
+    @Query("SELECT * FROM sync_account WHERE id = 1") suspend fun syncAccount(): SyncAccountEntity?
+    @Upsert suspend fun upsertSyncAccount(account: SyncAccountEntity)
+    @Query("DELETE FROM sync_account") suspend fun deleteSyncAccount()
+    @Query("UPDATE sync_account SET lastSeq = :seq WHERE id = 1") suspend fun setSyncLastSeq(seq: Long)
+    @Query("UPDATE sync_account SET lastSyncAtMillis = :at, lastError = :error WHERE id = 1")
+    suspend fun setSyncResult(at: Long?, error: String?)
+    @Query("UPDATE sync_account SET lastError = :error WHERE id = 1")
+    suspend fun setSyncError(error: String?)
+
+    // Tabelas sincronizáveis inteiras (não mexe em app_state, sync_state nem sync_account).
+    @Query("DELETE FROM plan_settings") suspend fun deleteAllPlanSettings()
+    @Query("DELETE FROM bank_fixed_cost") suspend fun deleteAllBankFixedCosts()
+    @Query("DELETE FROM card_fixed_cost") suspend fun deleteAllCardFixedCosts()
+    @Query("DELETE FROM installment") suspend fun deleteAllInstallments()
+    @Query("DELETE FROM variable_category") suspend fun deleteAllVariableCategories()
+    @Query("DELETE FROM income_entry") suspend fun deleteAllIncomeEntries()
+    @Query("DELETE FROM expense") suspend fun deleteAllExpenses()
+    @Query("DELETE FROM bill_payment") suspend fun deleteAllBillPayments()
+    @Query("DELETE FROM bill_skip") suspend fun deleteAllBillSkips()
+    @Query("DELETE FROM allocation_mark") suspend fun deleteAllAllocationMarks()
+    @Query("DELETE FROM month_status") suspend fun deleteAllMonthStatuses()
+    @Query("DELETE FROM closed_month") suspend fun deleteAllClosedMonths()
+    @Query("DELETE FROM proposal") suspend fun deleteAllProposals()
+    @Query("DELETE FROM conflict_notice") suspend fun deleteAllConflictNotices()
+
+    // Marca tudo como sujo (inclui seed e lápides): o dono sobe o orçamento inteiro ao criá-lo.
+    @Query("UPDATE plan_settings SET dirty = 1") suspend fun dirtyAllPlanSettings()
+    @Query("UPDATE bank_fixed_cost SET dirty = 1") suspend fun dirtyAllBankFixedCosts()
+    @Query("UPDATE card_fixed_cost SET dirty = 1") suspend fun dirtyAllCardFixedCosts()
+    @Query("UPDATE installment SET dirty = 1") suspend fun dirtyAllInstallments()
+    @Query("UPDATE variable_category SET dirty = 1") suspend fun dirtyAllVariableCategories()
+    @Query("UPDATE income_entry SET dirty = 1") suspend fun dirtyAllIncomeEntries()
+    @Query("UPDATE expense SET dirty = 1") suspend fun dirtyAllExpenses()
+    @Query("UPDATE bill_payment SET dirty = 1") suspend fun dirtyAllBillPayments()
+    @Query("UPDATE bill_skip SET dirty = 1") suspend fun dirtyAllBillSkips()
+    @Query("UPDATE allocation_mark SET dirty = 1") suspend fun dirtyAllAllocationMarks()
+    @Query("UPDATE month_status SET dirty = 1") suspend fun dirtyAllMonthStatuses()
+    @Query("UPDATE closed_month SET dirty = 1") suspend fun dirtyAllClosedMonths()
+    @Query("UPDATE proposal SET dirty = 1") suspend fun dirtyAllProposals()
+    @Query("UPDATE conflict_notice SET dirty = 1") suspend fun dirtyAllConflictNotices()
+
     @Query("SELECT * FROM proposal WHERE `key` = :key") suspend fun proposalRow(key: String): ProposalEntity?
     @Query("SELECT * FROM proposal WHERE deleted = 0 ORDER BY `key`") suspend fun proposals(): List<ProposalEntity>
     @Upsert suspend fun upsertProposals(items: List<ProposalEntity>)
