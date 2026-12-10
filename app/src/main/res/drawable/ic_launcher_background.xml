@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fundo do ícone: superfície escura e um "&" gigante (Baloo 2 ExtraBold, convertido em vetor) em verde-escuro, vazando pelas bordas. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#19211E"
+        android:pathData="M0,0h108v108h-108z" />
+    <!-- Escala 72/108: o desenho original ocupa o quadro inteiro; no ícone adaptativo só o centro de 72dp aparece. -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.6667"
+        android:scaleY="0.6667">
+        <group
+            android:pivotX="54"
+            android:pivotY="54"
+            android:rotation="8">
+            <path
+                android:fillColor="#1C372D"
+                android:pathData="M89.63 90.60L89.63 90.60L79.88 99Q73.57 105.30 64.88 107.85Q56.17 110.40 48.38 110.40L48.38 110.40Q36.67 110.40 28.57 106.42Q20.47 102.45 16.20 95.63Q11.92 88.80 11.92 80.25L11.92 80.25Q11.92 72.75 14.92 67.28Q17.92 61.80 22.72 58.05Q27.52 54.30 32.92 52.35L32.92 52.35L44.77 67.35Q42.22 68.10 40.20 69.83Q38.17 71.55 37.05 73.72Q35.92 75.90 35.92 78.60L35.92 78.60Q35.92 83.70 39.45 87.30Q42.97 90.90 49.88 90.90L49.88 90.90Q52.27 90.90 57.07 89.78Q61.88 88.65 66.38 84.30L66.38 84.30L74.17 72.45Q75.82 67.50 76.20 61.58Q76.57 55.65 76.57 51.30L76.57 51.30Q79.42 50.10 81.97 49.58Q84.53 49.05 86.92 49.05L86.92 49.05Q93.97 49.05 96.22 52.95Q98.47 56.85 98.47 63L98.47 63Q98.47 69.15 96.45 76.35Q94.42 83.55 89.63 90.60ZM91.42 110.10L91.42 110.10Q85.42 110.10 79.72 104.40L79.72 104.40L37.57 62.25L33.52 55.80Q27.82 49.50 26.47 45.23Q25.12 40.95 25.12 37.50L25.12 37.50Q25.12 31.20 28.42 25.95Q31.72 20.70 37.95 17.63Q44.17 14.55 53.17 14.55L53.17 14.55Q62.63 14.55 66.53 17.92Q70.42 21.30 70.42 26.55L70.42 26.55Q70.42 28.95 69.45 31.42Q68.47 33.90 66.53 35.85L66.53 35.85Q64.88 35.10 62.70 34.65Q60.52 34.20 58.13 34.20L58.13 34.20Q54.22 34.20 51.67 35.92Q49.13 37.65 49.13 41.10L49.13 41.10Q49.13 43.35 50.77 45.45Q52.42 47.55 55.88 50.85L55.88 50.85L103.88 97.20Q103.57 102.75 99.97 106.42Q96.38 110.10 91.42 110.10Z" />
+        </group>
+    </group>
+</vector>

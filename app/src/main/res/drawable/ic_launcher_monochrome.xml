@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.6667"
+        android:scaleY="0.6667">
+        <group
+            android:pivotX="54"
+            android:pivotY="54"
+            android:rotation="-6">
+            <!-- E -->
+            <path
+                android:pathData="M30,34 V74 M30,54 H42 M30,74 H44"
+                android:strokeColor="#FFFFFF"
+                android:strokeWidth="10"
+                android:strokeLineCap="round"
+                android:strokeLineJoin="round" />
+            <!-- S -->
+            <path
+                android:pathData="M80,38 C76,30 62,30 60,40 C58,49 80,50 80,62 C80,74 66,74 58,74"
+                android:strokeColor="#FFFFFF"
+                android:strokeWidth="10"
+                android:strokeLineCap="round"
+                android:strokeLineJoin="round" />
+            <!-- Braço de cima do E: seta de entrada (→) -->
+            <path
+                android:pathData="M30,34 H66 M58,26 L66,34 L58,42"
+                android:strokeColor="#FFFFFF"
+                android:strokeWidth="10"
+                android:strokeLineCap="round"
+                android:strokeLineJoin="round" />
+            <!-- Perna de baixo do S: seta de saída (←) -->
+            <path
+                android:pathData="M58,74 H40 M48,66 L40,74 L48,82"
+                android:strokeColor="#FFFFFF"
+                android:strokeWidth="10"
+                android:strokeLineCap="round"
+                android:strokeLineJoin="round" />
+        </group>
+    </group>
+</vector>
