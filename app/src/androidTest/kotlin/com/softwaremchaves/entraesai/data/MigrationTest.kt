@@ -130,4 +130,26 @@ class MigrationTest {
         assertEquals(1, db.texts("SELECT deviceId FROM sync_state WHERE id = 1").size)
         assertEquals(db.texts("SELECT hlc FROM expense LIMIT 1"), db.texts("SELECT lastHlc FROM sync_state WHERE id = 1"))
     }
+
+    @Test
+    fun v4ParaV5MantemGastosECriaTabelasDaPj() {
+        helper.createDatabase(name, 4).apply {
+            execSQL("INSERT INTO expense (id, name, amount, date, categoryId, method, hlc) VALUES ('l1', 'Mercado', 25000, '2026-10-31', 'v1', 'CARD', 'h1')")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(name, 5, true)
+        db.query("SELECT amount FROM expense WHERE id = 'l1'").use {
+            assertTrue(it.moveToFirst())
+            assertEquals(25_000, it.getLong(0))
+        }
+        db.execSQL(
+            "INSERT INTO business_settings (id, enabled, openMonth, openingCash, currency, plannedIncome, plannedRate, " +
+                "taxBasisPointsOfNotes, grossProLabore, inssBasisPointsOfProLabore, titheEnabled) " +
+                "VALUES (1, 1, '2026-11', 0, 'EUR', 0, 0, 0, 0, 1100, 1)",
+        )
+        db.query("SELECT COUNT(*) FROM business_settings").use {
+            it.moveToFirst()
+            assertEquals(1, it.getInt(0))
+        }
+    }
 }

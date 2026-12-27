@@ -1,6 +1,6 @@
 # Entra&Sai (Android)
 Entra&Sai: app Android nativo (Kotlin + Jetpack Compose) de orçamento mensal por alocação de renda, offline-first.
-Não é app de saldo bancário. Sem conta de usuário, custo zero. Uso pessoal (PF), compartilhável entre os aparelhos do casal.
+Não é app de saldo bancário. Sem conta de usuário, custo zero. Uso pessoal: PF (fluxo principal, compartilhável entre os aparelhos do casal) e PJ opcional (fluxo separado, ligado e desligado no Plano, só local).
 Sincronização opcional com servidor próprio (Cloudflare Workers + D1 no plano gratuito, pasta server/), cifrada de ponta a ponta: decisão 8 em docs/dominio.md.
 
 ## Fonte de verdade
@@ -29,6 +29,9 @@ Sincronização opcional com servidor próprio (Cloudflare Workers + D1 no plano
 - Percentual sempre declara a base (a oferta é % da receita).
 - Sem conta de usuário e sem analytics. Rede só para o sync com o servidor próprio. O servidor só vê dados cifrados e não tem regra de domínio.
 - O app funciona inteiro sem rede; o sync nunca bloqueia uma tela.
+- PJ e PF não se misturam nos cálculos: cada uma tem suas regras e seus números.
+- Na PJ, o realizado de mês fechado nunca usa receita prevista.
+- Cotação da PJ em inteiro (décimos de milésimo: 6,0500 = 60.500). Nada de ponto flutuante.
 
 ## Fora de escopo
-PJ, ações/investimentos, saldo bancário real, múltiplas moedas, sincronização com bancos ou serviços de terceiros, média ponderada, importação de extrato.
+Ações/investimentos, saldo bancário real, conversão automática de câmbio, mais de uma moeda de conta ao mesmo tempo, custo numa terceira moeda, lançamento automático entre PJ e PF, sincronização da PJ (por enquanto), sincronização com bancos ou serviços de terceiros, média ponderada, importação de extrato.

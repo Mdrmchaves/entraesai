@@ -52,6 +52,7 @@ fun PlanScreen(
     backup: BackupViewModel,
     sharing: SharingViewModel,
     onOpenSharing: () -> Unit,
+    profiles: @Composable () -> Unit,
     contentPadding: PaddingValues,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -186,6 +187,7 @@ fun PlanScreen(
                 notice?.let { Message(it, modifier = Modifier.padding(top = 12.dp)) }
             }
         }
+        item { profiles() }
         item { BackupCard(backup) }
     }
 
@@ -201,11 +203,11 @@ fun PlanScreen(
     }
 }
 
-private fun percentText(basisPoints: Int): String =
+internal fun percentText(basisPoints: Int): String =
     BigDecimal.valueOf(basisPoints.toLong(), 2).stripTrailingZeros().toPlainString().replace('.', ',')
 
 @Composable
-private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
+internal fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
     AppCard {
         CardTitle(title, Modifier.padding(bottom = 10.dp))
         content()
@@ -214,7 +216,7 @@ private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) 
 
 /** .item small: rótulo pequeno acima do campo. */
 @Composable
-private fun Labeled(label: String, modifier: Modifier = Modifier, field: @Composable () -> Unit) {
+internal fun Labeled(label: String, modifier: Modifier = Modifier, field: @Composable () -> Unit) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text(label, fontSize = 12.sp, color = AppTheme.colors.muted, maxLines = 1)
         field()
@@ -222,12 +224,12 @@ private fun Labeled(label: String, modifier: Modifier = Modifier, field: @Compos
 }
 
 @Composable
-private fun MoneyCommit(cents: Long, onCommit: (String) -> Unit) =
+internal fun MoneyCommit(cents: Long, onCommit: (String) -> Unit) =
     CommitField(plainNumber(cents), onCommit, numeric = true)
 
 /** Lista com divisores; `key` mantém o estado de cada campo preso ao item certo quando a lista muda. */
 @Composable
-private fun ItemList(ids: List<String>, item: @Composable (Int) -> Unit) {
+internal fun ItemList(ids: List<String>, item: @Composable (Int) -> Unit) {
     ids.forEachIndexed { i, id ->
         key(id) {
             if (i > 0) HorizontalDivider(Modifier.padding(vertical = 10.dp), color = AppTheme.colors.line, thickness = 1.dp)
@@ -238,7 +240,7 @@ private fun ItemList(ids: List<String>, item: @Composable (Int) -> Unit) {
 
 /** .item: nome numa linha, valores e "Remover" embaixo. */
 @Composable
-private fun ItemBlock(name: String, onRename: (String) -> Unit, sub: @Composable RowScope.() -> Unit) {
+internal fun ItemBlock(name: String, onRename: (String) -> Unit, sub: @Composable RowScope.() -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         CommitField(name, onRename, contentDescription = "Nome")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom, content = sub)
@@ -246,7 +248,7 @@ private fun ItemBlock(name: String, onRename: (String) -> Unit, sub: @Composable
 }
 
 @Composable
-private fun BackupCard(viewModel: BackupViewModel) {
+internal fun BackupCard(viewModel: BackupViewModel) {
     val message by viewModel.message.collectAsStateWithLifecycle()
     val resolver = LocalContext.current.contentResolver
     // Seletores de arquivo do sistema (Storage Access Framework): não precisam de permissão.

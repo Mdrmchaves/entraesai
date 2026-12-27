@@ -26,16 +26,25 @@ import androidx.room.TypeConverters
         ProposalEntity::class,
         ConflictNoticeEntity::class,
         SyncAccountEntity::class,
+        BusinessSettingsEntity::class,
+        BusinessCostEntity::class,
+        BusinessIncomeEntryEntity::class,
+        BusinessWithdrawalEntity::class,
+        BusinessPaymentEntity::class,
+        BusinessMonthStatusEntity::class,
+        BusinessClosedMonthEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
     // v2: plan_settings.closingDay. v3: tabela bill_skip. O Room gera as migrações comparando os esquemas em app/schemas.
     // v4 (sync): metadados de sync, lápides, plano com escopo, conta do aparelho e tabelas novas; migração manual em Migrations.kt.
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
+    // v5: tabelas business_* (PJ).
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 4, to = 5)],
 )
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun budgetDao(): BudgetDao
+    abstract fun businessDao(): BusinessDao
 
     companion object {
         fun build(context: Context): AppDatabase =

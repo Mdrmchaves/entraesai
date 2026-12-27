@@ -23,8 +23,8 @@ import kotlinx.serialization.json.Json
  * datas ISO ("2026-10-31"), meses "2026-10". @Serializable faz o plugin gerar o (de)serializador.
  */
 
-// v2: plan.closingDay (dia de fechamento). v3: billSkips (contas dispensadas). Arquivos v1 e v2 continuam sendo aceitos.
-const val BACKUP_SCHEMA_VERSION = 3
+// v2: plan.closingDay (dia de fechamento). v3: billSkips (contas dispensadas). v4: business (PJ). Arquivos v1 a v3 continuam sendo aceitos.
+const val BACKUP_SCHEMA_VERSION = 4
 
 val backupJson = Json {
     prettyPrint = true
@@ -46,6 +46,8 @@ data class BackupFile(
     val allocationMarks: List<AllocationMarkDto> = emptyList(),
     val monthStatuses: List<MonthStatusDto> = emptyList(),
     val closedMonths: List<ClosedMonthDto> = emptyList(),
+    /** Nulo se a PJ nunca foi ligada (e em arquivos até a v3). */
+    val business: BusinessBackupDto? = null,
 )
 
 @Serializable
@@ -138,6 +140,7 @@ fun decodeBackup(text: String): BackupFile {
         file.monthStatuses.forEach { YearMonth.parse(it.month) }
         file.closedMonths.forEach { YearMonth.parse(it.month); it.plan.toDomain(); java.time.Instant.parse(it.closedAt) }
         YearMonth.parse(file.openMonth)
+        file.business?.validate()
     } catch (e: RuntimeException) {
         throw BackupFormatException("Backup com dado inválido: ${e.message}", e)
     }

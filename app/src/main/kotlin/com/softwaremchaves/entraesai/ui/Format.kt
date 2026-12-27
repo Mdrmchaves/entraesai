@@ -1,5 +1,6 @@
 package com.softwaremchaves.entraesai.ui
 
+import com.softwaremchaves.entraesai.domain.BusinessCurrency
 import java.math.BigDecimal
 import java.text.NumberFormat
 import java.time.YearMonth
@@ -54,3 +55,29 @@ fun compact(cents: Long): String {
 /** "Outubro 2026". */
 fun monthTitle(month: YearMonth): String =
     month.month.getDisplayName(TextStyle.FULL_STANDALONE, PT_BR).replaceFirstChar { it.titlecase(PT_BR) } + " " + month.year
+
+/** Símbolo da moeda principal da PJ. */
+val BusinessCurrency.symbol: String
+    get() = when (this) {
+        BusinessCurrency.EUR -> "€"
+        BusinessCurrency.USD -> "US$"
+        BusinessCurrency.BRL -> "R$"
+    }
+
+/** "euro", "dólar", "real". */
+val BusinessCurrency.label: String
+    get() = when (this) {
+        BusinessCurrency.EUR -> "euro"
+        BusinessCurrency.USD -> "dólar"
+        BusinessCurrency.BRL -> "real"
+    }
+
+/** Centavos na moeda da conta → "€ 1.234,56". */
+fun money(cents: Long, currency: BusinessCurrency): String =
+    (if (cents < 0) "−" else "") + currency.symbol + " " + plainNumber(kotlin.math.abs(cents))
+
+/** Cotação (60.500) → "6,0500". */
+fun rateText(rate: Long): String = NumberFormat.getNumberInstance(PT_BR).apply {
+    minimumFractionDigits = 4
+    maximumFractionDigits = 4
+}.format(BigDecimal.valueOf(rate, 4))

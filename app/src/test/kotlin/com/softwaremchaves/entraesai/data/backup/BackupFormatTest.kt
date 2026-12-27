@@ -5,6 +5,13 @@ import com.softwaremchaves.entraesai.domain.AllocationKind
 import com.softwaremchaves.entraesai.domain.AllocationMark
 import com.softwaremchaves.entraesai.domain.BillPayment
 import com.softwaremchaves.entraesai.domain.BillSkip
+import com.softwaremchaves.entraesai.domain.BusinessCost
+import com.softwaremchaves.entraesai.domain.BusinessCurrency
+import com.softwaremchaves.entraesai.domain.BusinessIncomeEntry
+import com.softwaremchaves.entraesai.domain.BusinessPayment
+import com.softwaremchaves.entraesai.domain.BusinessPlan
+import com.softwaremchaves.entraesai.domain.BusinessWithdrawal
+import com.softwaremchaves.entraesai.domain.TAX_ID
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlin.test.Test
@@ -32,7 +39,7 @@ class BackupFormatTest {
     fun `ida e volta preserva tudo`() {
         val text = encodeBackup(file)
         assertEquals(file, decodeBackup(text))
-        assertTrue("\"schemaVersion\": 3" in text)
+        assertTrue("\"schemaVersion\": 4" in text)
         assertTrue("\"amount\": 900000" in text) // centavos inteiros, nunca decimal
     }
 
@@ -90,6 +97,54 @@ class BackupFormatTest {
         assertFailsWith<BackupFormatException> { decodeBackup(encodeBackup(badMethod)) }
         val badMonth = file.copy(closedMonths = listOf(file.closedMonths[0].copy(month = "2026-13")))
         assertFailsWith<BackupFormatException> { decodeBackup(encodeBackup(badMonth)) }
+    }
+
+    private val businessPlan = BusinessPlan(
+        currency = BusinessCurrency.EUR,
+        plannedIncome = 500_000,
+        plannedRate = 60_000,
+        taxBasisPointsOfNotes = 500,
+        grossProLabore = 200_000,
+        operationalCosts = listOf(BusinessCost("c1", "Internet", 10_000, inBrl = true, day = 5)),
+        electiveCosts = listOf(BusinessCost("c2", "Curso", 2_000, inBrl = false)),
+    )
+
+    private val business = BusinessBackupDto(
+        enabled = true,
+        openMonth = "2026-10",
+        openingCash = 100_000,
+        plan = businessPlan.toDto(),
+        incomeEntries = listOf(BusinessIncomeEntry("e1", "Contrato", 500_000, 60_000, LocalDate.of(2026, 10, 5)).toDto()),
+        withdrawals = listOf(BusinessWithdrawal("w1", "Lucros", 100_000, 600_000, LocalDate.of(2026, 10, 10)).toDto()),
+        payments = listOf(BusinessPayment(YearMonth.of(2026, 10), TAX_ID, 5_000, 30_000, LocalDate.of(2026, 11, 20)).toDto()),
+        monthStatuses = listOf(MonthStatusDto("2026-10", true)),
+        closedMonths = listOf(BusinessClosedMonthDto("2026-09", businessPlan.toDto(), "2026-10-01T03:00:00Z")),
+    )
+
+    @Test
+    fun `pj vai e volta`() {
+        val withBusiness = file.copy(business = business)
+        assertEquals(withBusiness, decodeBackup(encodeBackup(withBusiness)))
+        assertEquals(businessPlan, decodeBusinessPlan(encodeBusinessPlan(businessPlan)))
+    }
+
+    @Test
+    fun `backup v3 sem pj continua sendo aceito`() {
+        val v3 = encodeBackup(file.copy(schemaVersion = 3)).replace(Regex(""",\s*"business": null"""), "")
+        assertTrue("business" !in v3)
+        val decoded = decodeBackup(v3)
+        assertEquals(3, decoded.schemaVersion)
+        assertEquals(null, decoded.business)
+    }
+
+    @Test
+    fun `dado invalido da pj e recusado`() {
+        fun assertRefused(bad: BusinessBackupDto) {
+            assertFailsWith<BackupFormatException> { decodeBackup(encodeBackup(file.copy(business = bad))) }
+        }
+        assertRefused(business.copy(plan = business.plan.copy(currency = "XYZ")))
+        assertRefused(business.copy(withdrawals = listOf(business.withdrawals[0].copy(date = "10/10/2026"))))
+        assertRefused(business.copy(payments = listOf(business.payments[0].copy(month = "2026-13"))))
     }
 
     @Test

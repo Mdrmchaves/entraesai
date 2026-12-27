@@ -315,6 +315,18 @@ class BudgetRepository(
         }.combine(dao.observeBillSkips(month)) { data, skips -> data.copy(billSkips = skips.map { it.toDomain() }) }
     }
 
+    /** Estados dos meses fechados, do mais antigo ao mais novo; lista vazia sem nenhum. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val closedMonthStates: Flow<List<MonthState>> = dao.observeClosedMonthList().distinctUntilChanged().flatMapLatest { months ->
+        // combine de lista vazia não emite.
+        if (months.isEmpty()) {
+            flowOf(emptyList())
+        } else {
+            // O mês fechado pode chegar pelo sync antes do plano dele (estado nulo): fica de fora até chegar, sem segurar os outros.
+            combine(months.sorted().map { monthState(it) }) { it.filterNotNull() }
+        }
+    }
+
     // flatMapLatest: quando o mês aberto muda, troca a consulta pela do novo mês.
     @OptIn(ExperimentalCoroutinesApi::class)
     val openMonthState: Flow<MonthState> = openMonth.flatMapLatest { monthState(it).filterNotNull() }
@@ -601,6 +613,7 @@ class BudgetRepository(
                     ClosedMonthDto(it.month.toString(), plan.toDto(), Instant.ofEpochMilli(it.closedAtEpochMillis).toString())
                 }
             },
+            business = exportBusiness(db.businessDao()),
         )
         encodeBackup(file)
     }
@@ -651,6 +664,7 @@ class BudgetRepository(
                     put(edit, existing, ClosedMonthEntity(month, closedAt, SyncMeta.NONE)) { dao.upsertClosedMonths(it) }
                 }
             }
+            file.business?.let { importBusiness(db.businessDao(), it) }
             ImportSummary(file.incomeEntries.size, file.expenses.size, file.billPayments.size, closed.size)
         }
     }
