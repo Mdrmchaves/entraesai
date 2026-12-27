@@ -77,7 +77,8 @@ private fun WithdrawalForm(
     var amount by rememberSaveable { mutableStateOf("") }
     var name by rememberSaveable { mutableStateOf("") }
     var inBrl by rememberSaveable(currency) { mutableStateOf(false) }
-    var rate by rememberSaveable(month, currency) {
+    // Uma retirada ou pagamento muda a cotação vigente: o campo acompanha.
+    var rate by rememberSaveable(month, currency, content.plannedRate) {
         mutableStateOf(if (content.plannedRate > 0) rateText(content.plannedRate) else "")
     }
     var date by remember(month) { mutableStateOf(defaultDateIn(period)) }
@@ -109,6 +110,9 @@ private fun WithdrawalForm(
         if (foreign) {
             FieldLabel("Cotação da conversão (R$ por ${currency.symbol})", Modifier.padding(top = 14.dp))
             AppTextField(rate, { rate = it }, placeholder = "0,0000", keyboard = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+            viewModel.unusualRate(rate, content.currentRate)?.let {
+                UnusualRateNote(it, content.currentRate, Modifier.padding(top = 8.dp))
+            }
             viewModel.convert(amount, rate, inBrl, currency)?.let {
                 Message(
                     if (inBrl) "Saem ${money(it.amount, currency)}" else "Chegam ${brl(it.brlAmount)}",
@@ -135,6 +139,12 @@ private fun WithdrawalForm(
             else Message(it.text, it.error, Modifier.padding(top = 12.dp))
         }
     }
+}
+
+/** Aviso de cotação fora do comum, usado na retirada e no pagamento. Não impede salvar. */
+@Composable
+internal fun UnusualRateNote(rate: Long, current: Long, modifier: Modifier = Modifier) {
+    WarnNote("Cotação de ${rateText(rate)}, bem diferente da atual (${rateText(current)}). Confere?", modifier)
 }
 
 @Composable

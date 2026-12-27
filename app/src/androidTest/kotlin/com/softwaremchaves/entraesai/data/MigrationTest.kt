@@ -187,4 +187,22 @@ class MigrationTest {
         assertEquals(1, value("SELECT COUNT(*) FROM business_skip WHERE dirty = 1"))
         assertEquals(0, value("SELECT lastSeq FROM sync_account"))
     }
+
+    @Test
+    fun v7ParaV8AcrescentaADataDaCotacaoZerada() {
+        helper.createDatabase(name, 7).apply {
+            execSQL(
+                "INSERT INTO business_plan_settings (scope, openingCash, currency, plannedIncome, plannedRate, taxBasisPointsOfNotes, " +
+                    "grossProLabore, inssBasisPointsOfProLabore, titheEnabled, hlc, baseHlc, deleted, dirty) " +
+                    "VALUES ('current', 70000, 'EUR', 500000, 60500, 600, 0, 1100, 1, '001765300000000-000000-dev-a', NULL, 0, 0)",
+            )
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(name, 8, true)
+        db.query("SELECT plannedRate, plannedRateSetAt FROM business_plan_settings WHERE scope = 'current'").use {
+            assertTrue(it.moveToFirst())
+            assertEquals(60_500, it.getLong(0))
+            assertEquals(0, it.getLong(1))
+        }
+    }
 }

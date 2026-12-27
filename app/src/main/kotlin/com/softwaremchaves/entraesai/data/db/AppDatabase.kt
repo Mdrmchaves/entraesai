@@ -36,17 +36,19 @@ import androidx.room.TypeConverters
         BusinessMonthStatusEntity::class,
         BusinessClosedMonthEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = true,
     // v2: plan_settings.closingDay. v3: tabela bill_skip. O Room gera as migrações comparando os esquemas em app/schemas.
     // v4 (sync): metadados de sync, lápides, plano com escopo, conta do aparelho e tabelas novas; migração manual em Migrations.kt.
     // v5: tabelas business_* (PJ). v6: business_skip (custo da PJ dispensado no mês).
     // v7: a PJ entra no sync (metadados, plano com escopo, business_state); migração manual em Migrations.kt.
+    // v8: business_plan_settings.plannedRateSetAt (quando a cotação da PJ foi digitada).
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),
         AutoMigration(from = 4, to = 5),
         AutoMigration(from = 5, to = 6),
+        AutoMigration(from = 7, to = 8),
     ],
 )
 @TypeConverters(Converters::class)

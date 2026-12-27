@@ -1,5 +1,6 @@
 package com.softwaremchaves.entraesai.domain
 
+import com.softwaremchaves.entraesai.domain.sync.Hlc
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlin.test.Test
@@ -199,6 +200,82 @@ class BusinessTest {
         assertNull(suggestion(180_000))
         assertNull(suggestion(189_000, data.copy(incomeComplete = false)))
         assertNull(suggestedTaxBasisPoints(plan, calc()))
+    }
+
+    // ---- Cotação vigente ----
+
+    /** Digitada ao meio do dia 10. */
+    private val typedAt = 5_000L
+
+    private fun conversion(date: LocalDate, wall: Long, rate: Long, key: String = "k", kind: RateSource = RateSource.WITHDRAWAL, counter: Int = 0) =
+        RateConversion(date, Hlc(wall, counter, "dev"), key, rate, kind)
+
+    private fun typed(vararg conversions: RateConversion, rate: Long = 61_000, at: Long = typedAt) =
+        currentRate(rate, at, day.takeIf { at > 0 }, conversions.toList())
+
+    @Test
+    fun `sem digitada vale a transacao de data mais recente ou a inicial`() {
+        assertEquals(CurrentRate(INITIAL_RATE, RateSource.INITIAL), currentRate(0, 0, null, emptyList()))
+        // Sem cotação (0) não participa.
+        assertEquals(CurrentRate(INITIAL_RATE, RateSource.INITIAL), currentRate(0, 0, null, listOf(conversion(day, 1, 0))))
+        // Vale a data, não a ordem de gravação.
+        val newer = conversion(day, 1, 62_000, kind = RateSource.PAYMENT)
+        val late = conversion(day.minusDays(1), 9, 58_000)
+        assertEquals(CurrentRate(62_000, RateSource.PAYMENT, day), currentRate(0, 0, null, listOf(late, newer)))
+    }
+
+    @Test
+    fun `digitada sem data de digitacao perde para qualquer transacao`() {
+        assertEquals(CurrentRate(61_000, RateSource.TYPED), typed(at = 0))
+        val old = conversion(day.minusYears(1), 1, 58_000)
+        assertEquals(CurrentRate(58_000, RateSource.WITHDRAWAL, old.date), typed(old, at = 0))
+    }
+
+    @Test
+    fun `digitada vale ate a proxima transacao`() {
+        val typedRate = CurrentRate(61_000, RateSource.TYPED)
+        assertEquals(typedRate, typed())
+        // Mesmo dia, gravada antes: a digitada vence.
+        assertEquals(typedRate, typed(conversion(day, typedAt - 1, 62_000)))
+        assertEquals(typedRate, typed(conversion(day, typedAt, 62_000)))
+        // Mesmo dia, gravada depois: a transação vence.
+        assertEquals(CurrentRate(62_000, RateSource.WITHDRAWAL, day), typed(conversion(day, typedAt + 1, 62_000)))
+        // Atrasada: gravada depois, mas de data anterior à digitação.
+        assertEquals(typedRate, typed(conversion(day.minusDays(1), typedAt + 1, 62_000)))
+    }
+
+    @Test
+    fun `empate na data decide pelo hlc e depois pela chave`() {
+        val a = conversion(day, 10, 62_000, key = "a")
+        val b = conversion(day, 11, 63_000, key = "a")
+        assertEquals(63_000, currentRate(0, 0, null, listOf(b, a)).rate)
+        assertEquals(64_000, currentRate(0, 0, null, listOf(conversion(day, 10, 64_000, counter = 1), a)).rate)
+        val c = conversion(day, 10, 65_000, key = "b")
+        assertEquals(65_000, currentRate(0, 0, null, listOf(c, a)).rate)
+        assertEquals(65_000, currentRate(0, 0, null, listOf(a, c)).rate)
+    }
+
+    @Test
+    fun `cotacao fora do comum passa de 10 por cento`() {
+        assertFalse(isUnusualRate(66_000, 60_000)) // 10% exato
+        assertFalse(isUnusualRate(54_000, 60_000))
+        assertTrue(isUnusualRate(66_001, 60_000))
+        assertTrue(isUnusualRate(53_999, 60_000))
+        assertTrue(isUnusualRate(612_000, 60_000))
+        assertFalse(isUnusualRate(0, 60_000))
+        assertFalse(isUnusualRate(60_000, 0))
+    }
+
+    @Test
+    fun `trocar a moeda zera a cotacao e quando foi digitada`() {
+        val typed = plan.copy(plannedRateSetAt = typedAt)
+        listOf(typed.withCurrency(BusinessCurrency.BRL), typed.withCurrency(BusinessCurrency.USD)).forEach {
+            assertEquals(0, it.plannedRate)
+            assertEquals(0, it.plannedRateSetAt)
+        }
+        val fromBrl = typed.copy(currency = BusinessCurrency.BRL).withCurrency(BusinessCurrency.EUR)
+        assertEquals(0, fromBrl.plannedRateSetAt)
+        assertEquals(typed, typed.withCurrency(BusinessCurrency.EUR))
     }
 
     @Test

@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.softwaremchaves.entraesai.domain.BusinessItem
+import com.softwaremchaves.entraesai.domain.INITIAL_RATE
 import com.softwaremchaves.entraesai.domain.INSS_ID
 import com.softwaremchaves.entraesai.domain.TAX_ID
 import com.softwaremchaves.entraesai.domain.TITHE_BASIS_POINTS
@@ -139,11 +140,18 @@ private fun DistributableCard(s: BusinessMonthUiState, onGoToPlan: () -> Unit) {
     AppCard {
         CardTitle(if (s.isOpen) "Ainda dá para distribuir" else "Sobrou do mês", Modifier.padding(bottom = 10.dp))
         Money(money(s.distributable, currency), fontSize = 38.sp, fontWeight = FontWeight.Medium)
-        s.distributableBrl?.let { Muted("Cerca de ${brl(it)} na cotação prevista, ${rateText(s.plan.plannedRate)}") }
+        s.distributableBrl?.let { Muted("Cerca de ${brl(it)} na cotação ${rateText(s.plan.plannedRate)}") }
         MiniBar(s.withdrawnFraction, over = s.cashShortfall != null, modifier = Modifier.padding(top = 10.dp, bottom = 8.dp))
         Muted("Já retirado ${money(r.withdrawn, currency)} de ${money(s.monthAvailable, currency)} do mês")
         if (r.rateMissing) {
             WarnNote("Falta a cotação prevista no Plano: custos em real não entraram na conta.", Modifier.padding(top = 12.dp))
+            LinkButton("Abrir o Plano", onGoToPlan)
+        }
+        if (s.initialRate) {
+            WarnNote(
+                "Usando a cotação inicial de ${rateText(INITIAL_RATE)}. Ajuste no Plano, se precisar.",
+                Modifier.padding(top = 12.dp),
+            )
             LinkButton("Abrir o Plano", onGoToPlan)
         }
         if (s.isOpen && !r.incomeConfirmed) {
@@ -545,6 +553,7 @@ private fun BusinessPayPanel(
                 if (rate == null) "Preencha os dois valores."
                 else "Cotação que saiu: ${rateText(rate)}" + if (edited) "" else " (estimada)",
             )
+            unusualPaymentRate(brlValue, amount, s.currentRate)?.let { UnusualRateNote(it, s.currentRate) }
             Column {
                 FieldLabel("Data")
                 MonthDateField(date, s.paymentPeriod, { date = it }, background = c.surface)

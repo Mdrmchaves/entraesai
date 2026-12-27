@@ -36,6 +36,8 @@ import com.softwaremchaves.entraesai.domain.sync.RecordKind
 import com.softwaremchaves.entraesai.domain.sync.SyncRecord
 import java.time.LocalDate
 import java.time.YearMonth
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -83,10 +85,13 @@ internal data class ConflictPayload(
 
 // PJ (decisão 10). Mês fechado usa PresencePayload e status de mês usa MonthStatusPayload.
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 internal data class BusinessSettingsPayload(
     val openingCash: Long, val currency: String, val plannedIncome: Long, val plannedRate: Long, val taxBasisPointsOfNotes: Int,
     val grossProLabore: Long, val inssBasisPointsOfProLabore: Int, val titheEnabled: Boolean,
+    /** Desde a 0.6.0. Com 0 não vai no JSON, que fica igual ao da 0.5.0 (senão surgiriam conflitos falsos). */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val plannedRateSetAt: Long = 0,
 )
 
 @Serializable
@@ -281,7 +286,7 @@ object SyncCodec {
         encode(
             BusinessSettingsPayload(
                 e.openingCash, e.currency.name, e.plannedIncome, e.plannedRate, e.taxBasisPointsOfNotes,
-                e.grossProLabore, e.inssBasisPointsOfProLabore, e.titheEnabled,
+                e.grossProLabore, e.inssBasisPointsOfProLabore, e.titheEnabled, e.plannedRateSetAt,
             ),
         )
     }
@@ -387,7 +392,7 @@ object SyncCodec {
                 { p: BusinessSettingsPayload ->
                     BusinessPlanSettingsEntity(
                         rowKey.scope, p.openingCash, BusinessCurrency.valueOf(p.currency), p.plannedIncome, p.plannedRate, p.taxBasisPointsOfNotes,
-                        p.grossProLabore, p.inssBasisPointsOfProLabore, p.titheEnabled, meta,
+                        p.grossProLabore, p.inssBasisPointsOfProLabore, p.titheEnabled, p.plannedRateSetAt, meta,
                     )
                 },
             ) { decode(it) }

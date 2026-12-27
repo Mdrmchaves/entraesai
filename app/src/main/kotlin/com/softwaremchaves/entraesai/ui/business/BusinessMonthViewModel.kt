@@ -13,12 +13,14 @@ import com.softwaremchaves.entraesai.domain.BusinessResult
 import com.softwaremchaves.entraesai.domain.BusinessWithdrawal
 import com.softwaremchaves.entraesai.domain.MonthPeriod
 import com.softwaremchaves.entraesai.domain.RATE_SCALE
+import com.softwaremchaves.entraesai.domain.RateSource
 import com.softwaremchaves.entraesai.domain.TITHE_ID
 import com.softwaremchaves.entraesai.domain.accountToBrl
 import com.softwaremchaves.entraesai.domain.brlToAccount
 import com.softwaremchaves.entraesai.domain.calculateBusinessMonth
 import com.softwaremchaves.entraesai.domain.carriedCash
 import com.softwaremchaves.entraesai.domain.effectiveRate
+import com.softwaremchaves.entraesai.domain.isUnusualRate
 import com.softwaremchaves.entraesai.domain.parseMoney
 import com.softwaremchaves.entraesai.domain.parseRate
 import com.softwaremchaves.entraesai.domain.suggestedTaxBasisPoints
@@ -62,8 +64,12 @@ data class BusinessMonthUiState(
     /** Quanto falta quando nem o caixa cobre o mês; nulo se cobre. */
     val cashShortfall: Long?,
     val distributable: Long,
-    /** [distributable] em real na cotação prevista; nulo em conta em real ou sem cotação. */
+    /** [distributable] em real na cotação do mês; nulo em conta em real ou sem cotação. */
     val distributableBrl: Long?,
+    /** O mês aberto está usando a cotação inicial. */
+    val initialRate: Boolean,
+    /** Cotação vigente, para conferir a de um pagamento; 0 se o mês é de outra moeda ou a conta é em real. */
+    val currentRate: Long,
     /** Disponível do mês, nunca negativo. */
     val monthAvailable: Long,
     val withdrawnFraction: Float,
@@ -91,6 +97,10 @@ fun estimatedAccountText(brlText: String, rate: Long): String =
 
 /** Cotação que saiu, a partir dos dois campos do pagamento; nula se faltar um deles. */
 fun typedRate(brlText: String, amountText: String): Long? = effectiveRate(parseMoney(brlText), parseMoney(amountText))
+
+/** A cotação de um pagamento, se for muito diferente da vigente; senão, nula. */
+fun unusualPaymentRate(brlText: String, amountText: String, current: Long): Long? =
+    typedRate(brlText, amountText)?.takeIf { isUnusualRate(it, current) }
 
 /** Tela Mês da PJ sobre o mês selecionado no cabeçalho. */
 class BusinessMonthViewModel(
@@ -132,6 +142,8 @@ class BusinessMonthViewModel(
             cashShortfall = end?.takeIf { r.remaining < 0 && it < 0 }?.let { -it },
             distributable = distributable,
             distributableBrl = if (plan.isForeign && plan.plannedRate > 0) accountToBrl(distributable, plan.plannedRate) else null,
+            initialRate = m.isOpen && books.rate?.source == RateSource.INITIAL,
+            currentRate = books.rate?.rate?.takeIf { plan.currency == books.open.plan.currency } ?: 0,
             monthAvailable = available,
             withdrawnFraction = when {
                 available > 0 -> r.withdrawn.toFloat() / available

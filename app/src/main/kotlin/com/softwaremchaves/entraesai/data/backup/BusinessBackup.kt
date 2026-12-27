@@ -40,6 +40,8 @@ data class BusinessPlanDto(
     val titheEnabled: Boolean,
     val operationalCosts: List<BusinessCostDto>,
     val electiveCosts: List<BusinessCostDto>,
+    /** Desde a versão 6. */
+    val plannedRateSetAt: Long = 0,
 )
 
 @Serializable data class BusinessCostDto(val id: String, val name: String, val amount: Long, val inBrl: Boolean, val day: Int? = null)
@@ -62,12 +64,20 @@ fun BusinessCostDto.toDomain() = BusinessCost(id, name, amount, inBrl, day)
 
 fun BusinessPlan.toDto() = BusinessPlanDto(
     currency.name, plannedIncome, plannedRate, taxBasisPointsOfNotes, grossProLabore, inssBasisPointsOfProLabore,
-    titheEnabled, operationalCosts.map { it.toDto() }, electiveCosts.map { it.toDto() },
+    titheEnabled, operationalCosts.map { it.toDto() }, electiveCosts.map { it.toDto() }, plannedRateSetAt,
 )
 
 fun BusinessPlanDto.toDomain() = BusinessPlan(
-    BusinessCurrency.valueOf(currency), plannedIncome, plannedRate, taxBasisPointsOfNotes, grossProLabore, inssBasisPointsOfProLabore,
-    titheEnabled, operationalCosts.map { it.toDomain() }, electiveCosts.map { it.toDomain() },
+    currency = BusinessCurrency.valueOf(currency),
+    plannedIncome = plannedIncome,
+    plannedRate = plannedRate,
+    plannedRateSetAt = plannedRateSetAt,
+    taxBasisPointsOfNotes = taxBasisPointsOfNotes,
+    grossProLabore = grossProLabore,
+    inssBasisPointsOfProLabore = inssBasisPointsOfProLabore,
+    titheEnabled = titheEnabled,
+    operationalCosts = operationalCosts.map { it.toDomain() },
+    electiveCosts = electiveCosts.map { it.toDomain() },
 )
 
 fun BusinessIncomeEntry.toDto() = BusinessIncomeEntryDto(id, name, amount, noteRate, date.toString())

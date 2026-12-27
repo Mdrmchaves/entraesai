@@ -7,6 +7,7 @@ import com.softwaremchaves.entraesai.data.NotEditableException
 import com.softwaremchaves.entraesai.domain.BusinessCost
 import com.softwaremchaves.entraesai.domain.BusinessCurrency
 import com.softwaremchaves.entraesai.domain.BusinessPlan
+import com.softwaremchaves.entraesai.domain.CurrentRate
 import com.softwaremchaves.entraesai.domain.INSS_ID
 import com.softwaremchaves.entraesai.domain.TAX_ID
 import com.softwaremchaves.entraesai.domain.calculateBusinessMonth
@@ -38,6 +39,8 @@ class BusinessPlanViewModel(private val repository: BusinessRepository, selected
         val inssBrl: Long,
         /** Dízimo calculado, na moeda da conta. 0 com o dízimo desligado. */
         val tithe: Long,
+        /** Cotação vigente e de onde veio; nula no mês fechado e em conta em real. */
+        val rate: CurrentRate?,
     )
 
     /** [content] nulo: a PJ não tem o mês selecionado. */
@@ -50,7 +53,7 @@ class BusinessPlanViewModel(private val repository: BusinessRepository, selected
         } else {
             val r = calculateBusinessMonth(m)
             fun inBrl(id: String) = r.operational.first { it.id == id }.let { it.brlAmount ?: it.amount }
-            Content(m.isOpen, m.plan, books.openingCash, inBrl(TAX_ID), inBrl(INSS_ID), r.tithe?.amount ?: 0)
+            Content(m.isOpen, m.plan, books.openingCash, inBrl(TAX_ID), inBrl(INSS_ID), r.tithe?.amount ?: 0, books.rate.takeIf { m.isOpen })
         }
         UiState(month, content)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -99,7 +102,11 @@ class BusinessPlanViewModel(private val repository: BusinessRepository, selected
     }
 
     fun setPlannedIncome(text: String) = update { it.copy(plannedIncome = amountOf(text)) }
-    fun setPlannedRate(text: String) = update { it.copy(plannedRate = parseRate(text)) }
+    fun setPlannedRate(text: String) {
+        val month = state.value?.month ?: return
+        val rate = parseRate(text)
+        write { _proposalSent.value = repository.setPlannedRate(month, rate) > 0 }
+    }
     fun setOpeningCash(text: String) {
         val amount = amountOf(text)
         write { _proposalSent.value = repository.setOpeningCash(amount) > 0 }

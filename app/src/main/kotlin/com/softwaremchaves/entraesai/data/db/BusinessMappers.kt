@@ -16,6 +16,7 @@ fun businessPlanOf(settings: BusinessPlanSettingsEntity, costs: List<BusinessCos
         currency = settings.currency,
         plannedIncome = settings.plannedIncome,
         plannedRate = settings.plannedRate,
+        plannedRateSetAt = settings.plannedRateSetAt,
         taxBasisPointsOfNotes = settings.taxBasisPointsOfNotes,
         grossProLabore = settings.grossProLabore,
         inssBasisPointsOfProLabore = settings.inssBasisPointsOfProLabore,
@@ -35,6 +36,7 @@ fun BusinessPlan.settingsEntity(scope: String, openingCash: Long) = BusinessPlan
     grossProLabore = grossProLabore,
     inssBasisPointsOfProLabore = inssBasisPointsOfProLabore,
     titheEnabled = titheEnabled,
+    plannedRateSetAt = plannedRateSetAt,
     sync = SyncMeta.NONE,
 )
 

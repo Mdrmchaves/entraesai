@@ -66,7 +66,7 @@ class SyncCodecTest {
             BillSkipEntity(oct, "b2", sync),
             AllocationMarkEntity(oct, AllocationKind.OFFERING, sync),
             MonthStatusEntity(oct, true, sync),
-            BusinessPlanSettingsEntity("current", 70_000, BusinessCurrency.USD, 500_000, 60_500, 400, 200_000, 1_100, true, sync),
+            BusinessPlanSettingsEntity("current", 70_000, BusinessCurrency.USD, 500_000, 60_500, 400, 200_000, 1_100, true, 1_765_100_000_000, sync),
             BusinessCostEntity("current", "k1", "Internet", 12_100, true, 5, false, 0, sync),
             BusinessCostEntity("2026-10", "k2", "Curso", 3_000, false, null, true, 1, sync),
             BusinessClosedMonthEntity(oct, 1_700_000_000_000, sync),
@@ -124,6 +124,19 @@ class SyncCodecTest {
             """{"name":"Água","amount":12000,"day":null,"position":1}""",
             SyncCodec.record(BankFixedCostEntity("2026-10", "b2", "Água", 12_000, null, 1, live)).payload,
         )
+    }
+
+    @Test
+    fun `cotacao sem data de digitacao gera o mesmo payload da versao anterior`() {
+        val old = BusinessPlanSettingsEntity("current", 70_000, BusinessCurrency.USD, 500_000, 60_500, 400, 200_000, 1_100, true, 0, live)
+        val payload = """{"openingCash":70000,"currency":"USD","plannedIncome":500000,"plannedRate":60500,""" +
+            """"taxBasisPointsOfNotes":400,"grossProLabore":200000,"inssBasisPointsOfProLabore":1100,"titheEnabled":true}"""
+        assertEquals(payload, SyncCodec.record(old).payload)
+        assertEquals(old.copy(sync = received), SyncCodec.toEntity(SyncCodec.record(old), null, nowMillis = 0))
+
+        val typed = old.copy(plannedRateSetAt = 1_765_100_000_000)
+        assertEquals(payload.dropLast(1) + ""","plannedRateSetAt":1765100000000}""", SyncCodec.record(typed).payload)
+        assertEquals(typed.copy(sync = received), SyncCodec.toEntity(SyncCodec.record(typed), null, nowMillis = 0))
     }
 
     @Test

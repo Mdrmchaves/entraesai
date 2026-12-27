@@ -24,8 +24,8 @@ import kotlinx.serialization.json.Json
  */
 
 // v2: plan.closingDay (dia de fechamento). v3: billSkips (contas dispensadas). v4: business (PJ).
-// v5: business.skips (custos da PJ dispensados). Arquivos v1 a v4 continuam sendo aceitos.
-const val BACKUP_SCHEMA_VERSION = 5
+// v5: business.skips (custos da PJ dispensados). v6: plannedRateSetAt no plano da PJ. Arquivos v1 a v5 continuam sendo aceitos.
+const val BACKUP_SCHEMA_VERSION = 6
 
 val backupJson = Json {
     prettyPrint = true

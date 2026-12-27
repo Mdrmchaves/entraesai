@@ -75,6 +75,9 @@ fun describeProposal(targetKey: String, current: String?, proposed: String?, acc
 
 private fun rate(value: Long) = if (value > 0) rateText(value) else "não informada"
 
+/** Cotação prevista da PJ: zero é a que acompanha as retiradas e os pagamentos. */
+private fun plannedRate(value: Long) = if (value > 0) rateText(value) else "automática"
+
 private fun businessSettingsChange(old: BusinessSettingsPayload?, new: BusinessSettingsPayload?, currency: BusinessCurrency): String {
     if (new == null) return "Mudança no plano"
     val default = BusinessPlan()
@@ -90,7 +93,7 @@ private fun businessSettingsChange(old: BusinessSettingsPayload?, new: BusinessS
         if (cur.plannedIncome != new.plannedIncome) {
             add("Entrada prevista: ${arrow(money(cur.plannedIncome, currency), money(new.plannedIncome, currency))}")
         }
-        if (cur.plannedRate != new.plannedRate) add("Cotação prevista: ${arrow(rate(cur.plannedRate), rate(new.plannedRate))}")
+        if (cur.plannedRate != new.plannedRate) add("Cotação prevista: ${arrow(plannedRate(cur.plannedRate), plannedRate(new.plannedRate))}")
         if (cur.taxBasisPointsOfNotes != new.taxBasisPointsOfNotes) {
             add("Imposto: ${percents(cur.taxBasisPointsOfNotes, new.taxBasisPointsOfNotes)} das notas")
         }
@@ -194,7 +197,7 @@ fun describeContent(recordKey: String, payload: String?, accountCurrency: Busine
             (if (accountCurrency == BusinessCurrency.BRL) "" else "${brl(p.brlAmount)}, ") + date(p.date)
         is BusinessPaymentPayload -> "pago ${money(p.amount, accountCurrency)}" + (p.brlAmount?.let { " (${brl(it)})" } ?: "") + " em ${date(p.date)}"
         is BusinessCostPayload -> "${p.name}, ${p.value(accountCurrency)}" + (p.day?.let { ", dia $it" } ?: "")
-        is BusinessSettingsPayload -> "entrada prevista ${money(p.plannedIncome, accountCurrency)}, cotação ${rate(p.plannedRate)}, " +
+        is BusinessSettingsPayload -> "entrada prevista ${money(p.plannedIncome, accountCurrency)}, cotação ${plannedRate(p.plannedRate)}, " +
             "imposto ${percent(p.taxBasisPointsOfNotes.toLong())}, pró-labore ${brl(p.grossProLabore)}, " +
             "INSS ${percent(p.inssBasisPointsOfProLabore.toLong())}, dízimo ${if (p.titheEnabled) "ligado" else "desligado"}, " +
             "caixa inicial ${money(p.openingCash, accountCurrency)}"

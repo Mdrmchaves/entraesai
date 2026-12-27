@@ -9,24 +9,29 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.softwaremchaves.entraesai.data.BusinessRepository
 import com.softwaremchaves.entraesai.domain.BusinessCurrency
+import com.softwaremchaves.entraesai.domain.CurrentRate
+import com.softwaremchaves.entraesai.domain.RateSource
 import com.softwaremchaves.entraesai.domain.businessTimeline
 import com.softwaremchaves.entraesai.ui.label
 import com.softwaremchaves.entraesai.ui.plainNumber
 import com.softwaremchaves.entraesai.ui.projection.Timeline
 import com.softwaremchaves.entraesai.ui.projection.TimelineRow
+import com.softwaremchaves.entraesai.ui.rateText
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
 class BusinessProjectionViewModel(repository: BusinessRepository) : ViewModel() {
-    data class UiState(val currency: BusinessCurrency, val rows: List<TimelineRow>)
+    /** [rate]: cotação vigente; nula em conta em real. */
+    data class UiState(val currency: BusinessCurrency, val rate: CurrentRate?, val rows: List<TimelineRow>)
 
     /** Nulo enquanto carrega ou se a PJ nunca foi ligada. */
     val state: StateFlow<UiState?> = repository.books.map { books ->
         books?.let {
             UiState(
                 currency = it.open.plan.currency,
+                rate = it.rate,
                 rows = businessTimeline(it).map { row ->
                     val values = listOf(row.income, row.available, row.cash)
                     TimelineRow(
@@ -46,7 +51,10 @@ class BusinessProjectionViewModel(repository: BusinessRepository) : ViewModel() 
 fun BusinessProjectionScreen(viewModel: BusinessProjectionViewModel, contentPadding: PaddingValues) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val s = state ?: return
-    val rateNote = if (s.currency == BusinessCurrency.BRL) "" else " Custos em real usam a cotação prevista."
+    val rateNote = s.rate?.let {
+        if (it.source == RateSource.INITIAL) " Custos em real usam a cotação inicial de ${rateText(it.rate)}: ajuste no Plano."
+        else " Custos em real usam a cotação de ${rateText(it.rate)}."
+    }.orEmpty()
     LazyColumn(contentPadding = contentPadding) {
         item {
             Timeline(

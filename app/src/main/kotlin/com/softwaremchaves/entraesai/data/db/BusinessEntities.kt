@@ -1,5 +1,6 @@
 package com.softwaremchaves.entraesai.data.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.Index
@@ -27,6 +28,8 @@ data class BusinessPlanSettingsEntity(
     val grossProLabore: Long,
     val inssBasisPointsOfProLabore: Int,
     val titheEnabled: Boolean,
+    /** Quando a cotação foi digitada (ms); 0 = nunca. */
+    @ColumnInfo(defaultValue = "0") val plannedRateSetAt: Long,
     @Embedded override val sync: SyncMeta,
 ) : SyncedRow<BusinessPlanSettingsEntity> {
     override fun withSync(sync: SyncMeta) = copy(sync = sync)

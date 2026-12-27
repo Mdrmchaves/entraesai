@@ -1,15 +1,20 @@
 package com.softwaremchaves.entraesai.domain
 
+import com.softwaremchaves.entraesai.domain.sync.Hlc
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.LocalDate
 import java.time.YearMonth
+import kotlin.math.abs
 
 // PJ (decisão 10 em docs/dominio.md). A conta tem uma moeda principal; imposto e INSS nascem em real.
 // Valores em centavos (Long). Cotação = reais por 1 unidade da moeda, em décimos de milésimo (6,0500 = 60.500).
 
 const val RATE_SCALE = 10_000L
 const val TITHE_BASIS_POINTS = 1_000
+
+/** Cotação do mês aberto enquanto não há digitada nem transação em real (6,0000). */
+const val INITIAL_RATE = 60_000L
 
 /** Ids fixos dos itens calculados, usados em [BusinessPayment.costId]. */
 const val TAX_ID = "tax"
@@ -30,8 +35,13 @@ data class BusinessPlan(
     val currency: BusinessCurrency = BusinessCurrency.EUR,
     /** Soma prevista das entradas do mês, na moeda principal. */
     val plannedIncome: Long = 0,
-    /** Cotação prevista; ignorada em conta em real. 0 = ainda não informada. Só muda quando o usuário muda. */
+    /**
+     * Cotação prevista; ignorada em conta em real. No plano gravado é a digitada (0 = automática); no mês aberto
+     * entregue em [BusinessBooks], a vigente ([currentRate]); no mês fechado, a guardada no fechamento.
+     */
     val plannedRate: Long = 0,
+    /** Quando [plannedRate] foi digitada (ms); 0 = nunca, ou valor de antes desta regra. Só tem sentido no plano atual. */
+    val plannedRateSetAt: Long = 0,
     /** Alíquota efetiva sobre o total das notas em real (600 = 6%). */
     val taxBasisPointsOfNotes: Int = 0,
     /** Pró-labore bruto, em real. */
@@ -45,8 +55,8 @@ data class BusinessPlan(
     val isForeign: Boolean get() = currency != BusinessCurrency.BRL
 
     /**
-     * Cotação de toda estimativa: sempre a prevista. As cotações de notas, retiradas e pagamentos valem só para eles,
-     * então registrar um não muda o valor dos outros.
+     * Cotação de toda estimativa: a prevista, que no mês aberto acompanha retiradas e pagamentos ([currentRate]).
+     * A cotação da nota vale só para o imposto dela.
      */
     val estimateRate: Long get() = if (isForeign) plannedRate else RATE_SCALE
 }
@@ -83,8 +93,16 @@ data class BusinessMonth(val plan: BusinessPlan, val data: BusinessMonthData, va
     val month: YearMonth get() = data.month
 }
 
-/** Tudo da PJ. [months] do mais antigo ao aberto (o último). [openingCash] na moeda do plano aberto. */
-data class BusinessBooks(val enabled: Boolean, val openingCash: Long, val months: List<BusinessMonth>) {
+/**
+ * Tudo da PJ. [months] do mais antigo ao aberto (o último). [openingCash] na moeda do plano aberto.
+ * [rate]: cotação vigente, a mesma do plano aberto; nula em conta em real.
+ */
+data class BusinessBooks(
+    val enabled: Boolean,
+    val openingCash: Long,
+    val months: List<BusinessMonth>,
+    val rate: CurrentRate? = null,
+) {
     val open: BusinessMonth get() = months.last()
     fun month(month: YearMonth): BusinessMonth? = months.firstOrNull { it.month == month }
 }
@@ -142,6 +160,37 @@ fun accountToBrl(amount: Long, rate: Long): Long = Math.floorDiv(amount * rate +
 /** Cotação que saiu de uma conversão real. Nula se faltar um dos valores. */
 fun effectiveRate(brl: Long, amount: Long): Long? =
     if (brl <= 0 || amount <= 0) null else Math.floorDiv(brl * RATE_SCALE * 2 + amount, 2 * amount)
+
+/** Retirada ou pagamento em real que informa uma cotação. [recorded] é o hlc da linha e [key], a chave dela. */
+data class RateConversion(val date: LocalDate, val recorded: Hlc, val key: String, val rate: Long, val kind: RateSource)
+
+/** De onde veio a cotação vigente. */
+enum class RateSource { INITIAL, TYPED, WITHDRAWAL, PAYMENT }
+
+/** Cotação vigente. [date]: a da retirada ou do pagamento; nula nas outras fontes. */
+data class CurrentRate(val rate: Long, val source: RateSource, val date: LocalDate? = null)
+
+/**
+ * Cotação vigente do mês aberto: a da transação de data mais recente (na mesma data, a gravada por último).
+ * A digitada vale até a próxima transação: só a superam as de data igual ou posterior a [typedDate] e gravadas depois
+ * de [typedAt]. Digitada sem data de digitação ([typedAt] 0) perde para qualquer transação.
+ */
+fun currentRate(typed: Long, typedAt: Long, typedDate: LocalDate?, conversions: List<RateConversion>): CurrentRate {
+    val candidates = when {
+        typed <= 0 || typedAt <= 0 || typedDate == null -> conversions
+        else -> conversions.filter { it.date >= typedDate && it.recorded.wallMillis > typedAt }
+    }
+    val latest = candidates.filter { it.rate > 0 }
+        .maxWithOrNull(compareBy<RateConversion> { it.date }.thenBy { it.recorded }.thenBy { it.key })
+    return when {
+        latest != null -> CurrentRate(latest.rate, latest.kind, latest.date)
+        typed > 0 -> CurrentRate(typed, RateSource.TYPED)
+        else -> CurrentRate(INITIAL_RATE, RateSource.INITIAL)
+    }
+}
+
+/** A cotação [new] difere mais de 10% da [current]? Falso se faltar uma delas. */
+fun isUnusualRate(new: Long, current: Long): Boolean = new > 0 && current > 0 && abs(new - current) * 10 > current
 
 /** "6,0500" ou "6.0500" → 60.500. Aqui o ponto sozinho é sempre decimal. Inválido = 0. */
 fun parseRate(text: String): Long {
@@ -283,13 +332,13 @@ fun BusinessPlan.withCurrency(new: BusinessCurrency): BusinessPlan = when {
     new == BusinessCurrency.BRL -> {
         fun BusinessCost.toBrl() = if (inBrl) this else copy(amount = accountToBrl(amount, plannedRate), inBrl = true)
         copy(
-            currency = new, plannedIncome = accountToBrl(plannedIncome, plannedRate), plannedRate = 0,
+            currency = new, plannedIncome = accountToBrl(plannedIncome, plannedRate), plannedRate = 0, plannedRateSetAt = 0,
             operationalCosts = operationalCosts.map { it.toBrl() }, electiveCosts = electiveCosts.map { it.toBrl() },
         )
     }
     !isForeign -> copy(
-        currency = new, plannedIncome = 0, plannedRate = 0,
+        currency = new, plannedIncome = 0, plannedRate = 0, plannedRateSetAt = 0,
         operationalCosts = operationalCosts.map { it.copy(inBrl = true) }, electiveCosts = electiveCosts.map { it.copy(inBrl = true) },
     )
-    else -> copy(currency = new, plannedRate = 0)
+    else -> copy(currency = new, plannedRate = 0, plannedRateSetAt = 0)
 }

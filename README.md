@@ -23,7 +23,7 @@ main currency (EUR, USD or BRL). The sample data that the app loads on first lau
 - Navigate to closed months and edit them. Installments added to a closed month propagate forward.
 - **Business account (PJ, optional)**: a separate flow, off until you turn it on in the Plan. It has its own main
   currency, monthly income with a forecast that you confirm later, a cascade of taxes, INSS, tithe and costs, a
-  cash balance carried between months, withdrawals, a projection, backup and sync. It never mixes with the personal numbers.
+  cash balance carried between months, an exchange rate that follows withdrawals and payments, withdrawals, a projection, backup and sync. It never mixes with the personal numbers.
 
 ## Stack
 Kotlin · Jetpack Compose (Material 3) · Room (SQLite via KSP, exported schemas, migration tests) ·
@@ -36,8 +36,8 @@ ViewModel + StateFlow · Navigation Compose · kotlinx.serialization · JDK 21 t
 - **Actuals for the open month, plan for the future.** Each closed month keeps a snapshot of its own plan.
 - **Installments use absolute dates** (first month + total count) instead of a relative "months left" counter.
 - **Configurable closing day.** A budget "month" follows the card statement period (e.g. Oct 2 – Nov 1).
-- **Versioned backup** (v5; v1 to v4 still accepted). Import is an upsert by UUID, and the seed uses
-  deterministic UUIDs, so restoring a backup never duplicates items. v4 added the business account and v5 its skipped costs.
+- **Versioned backup** (v6; v1 to v5 still accepted). Import is an upsert by UUID, and the seed uses
+  deterministic UUIDs, so restoring a backup never duplicates items. v4 added the business account, v5 its skipped costs and v6 when its exchange rate was typed.
 - **Personal and business are separate flows.** The business numbers never feed the personal budget, and the
   business exchange rates are stored as integers (ten-thousandths), like every other amount.
 
@@ -62,7 +62,7 @@ node docs/prototipo/check.js docs/prototipo/index.html
 ```
 
 ## Status
-Personal-use MVP (v0.5.0). The four personal screens work on a physical device.
+Personal-use MVP (v0.6.0). The four personal screens work on a physical device.
 Out of scope: bank sync, statement import, investments, automatic currency conversion, more than one account currency
 at a time, a third currency for a cost, and automatic transfers between the business account and the personal budget.
 

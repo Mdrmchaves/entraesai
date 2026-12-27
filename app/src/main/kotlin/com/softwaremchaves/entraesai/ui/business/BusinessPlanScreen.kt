@@ -15,6 +15,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -28,7 +30,10 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.softwaremchaves.entraesai.domain.BusinessCost
 import com.softwaremchaves.entraesai.domain.BusinessCurrency
+import com.softwaremchaves.entraesai.domain.CurrentRate
+import com.softwaremchaves.entraesai.domain.RateSource
 import com.softwaremchaves.entraesai.ui.brl
+import com.softwaremchaves.entraesai.ui.dayMonth
 import com.softwaremchaves.entraesai.ui.components.ArmedDeleteButton
 import com.softwaremchaves.entraesai.ui.components.CommitField
 import com.softwaremchaves.entraesai.ui.components.GhostButton
@@ -70,6 +75,8 @@ fun BusinessPlanScreen(
     var adding by remember { mutableStateOf<Boolean?>(null) }
     // Um único "armado para remover" na tela inteira, como no Plano do PF.
     var armed by remember { mutableStateOf<String?>(null) }
+    // Recria o campo da cotação depois de digitar: apagado, ele volta a mostrar a automática mesmo que ela não mude.
+    var rateEdits by remember { mutableIntStateOf(0) }
     fun armedRemove(id: String, remove: () -> Unit) {
         if (armed == id) { remove(); armed = null } else armed = id
     }
@@ -112,11 +119,16 @@ fun BusinessPlanScreen(
                         }
                         if (plan.isForeign) {
                             Labeled("Cotação prevista", Modifier.weight(1f)) {
-                                CommitField(
-                                    if (plan.plannedRate > 0) rateText(plan.plannedRate) else "",
-                                    viewModel::setPlannedRate,
-                                    numeric = true,
-                                )
+                                key(rateEdits) {
+                                    CommitField(
+                                        if (plan.plannedRate > 0) rateText(plan.plannedRate) else "",
+                                        {
+                                            rateEdits++
+                                            viewModel.setPlannedRate(it)
+                                        },
+                                        numeric = true,
+                                    )
+                                }
                             }
                         }
                     }
@@ -125,10 +137,12 @@ fun BusinessPlanScreen(
                         Modifier.padding(top = 10.dp),
                     )
                     if (plan.isForeign) {
-                        Muted(
-                            "A cotação prevista estima tudo que ainda não foi pago. Ela só muda quando você mudar aqui.",
-                            Modifier.padding(top = 6.dp),
-                        )
+                        if (content.isOpen) {
+                            content.rate?.let { Muted(rateSourceText(it), Modifier.padding(top = 6.dp)) }
+                            Muted("Estima o que ainda não foi pago. O que já foi pago não muda.", Modifier.padding(top = 6.dp))
+                        } else {
+                            Muted("Cotação guardada no fechamento do mês.", Modifier.padding(top = 6.dp))
+                        }
                     }
                 }
             }
@@ -212,6 +226,13 @@ fun BusinessPlanScreen(
             }
         }
     }
+}
+
+private fun rateSourceText(rate: CurrentRate): String = when (rate.source) {
+    RateSource.INITIAL -> "Valor inicial. Atualiza sozinha na próxima retirada ou pagamento em real."
+    RateSource.TYPED -> "Digitada por você. Vale até a próxima retirada ou pagamento em real."
+    RateSource.WITHDRAWAL -> "Da retirada de ${rate.date?.let(::dayMonth)}."
+    RateSource.PAYMENT -> "Do pagamento de ${rate.date?.let(::dayMonth)}."
 }
 
 /** Nome; moeda, valor e dia; "Remover" numa linha própria para o valor não ficar espremido. */

@@ -29,10 +29,15 @@ Glossário da PJ (nomes reais do código, em Business.kt):
 | Caixa inicial | openingCash |
 | Receita prevista (da PJ) | plannedIncome |
 | Cotação prevista | plannedRate |
+| Quando a cotação foi digitada | plannedRateSetAt |
+| Cotação inicial (6,0000) | INITIAL_RATE |
+| Cotação vigente (e de onde veio) | CurrentRate, currentRate, RateSource |
+| Cotação informada por retirada ou pagamento | RateConversion |
+| Cotação fora do comum (aviso) | isUnusualRate |
 | Receita completa | incomeComplete |
 | Entrada (nota) | BusinessIncomeEntry |
 | Cotação da nota | noteRate |
-| Cotação das estimativas (a prevista) | estimateRate |
+| Cotação das estimativas (a prevista; no mês aberto, a vigente) | estimateRate |
 | Alíquota do imposto sobre as notas | taxBasisPointsOfNotes |
 | Imposto | TAX_ID |
 | Pró-labore bruto | grossProLabore |
@@ -122,7 +127,7 @@ Cascata do mês (tudo na moeda da conta; imposto e INSS nascem em real):
 2. Notas em real: soma de cada entrada convertida pela cotação da própria nota.
 3. Imposto: alíquota × notas em real, arredondado meio para cima.
 4. INSS: alíquota × pró-labore bruto.
-5. Operacionais: imposto, INSS e custos operacionais. Cada item vale o pagamento do mês se foi pago, 0 se foi dispensado; senão, o previsto. Imposto e INSS, em real, viram moeda da conta pela cotação prevista.
+5. Operacionais: imposto, INSS e custos operacionais. Cada item vale o pagamento do mês se foi pago, 0 se foi dispensado; senão, o previsto. Imposto e INSS, em real, viram moeda da conta pela cotação prevista (no mês aberto, a vigente).
 6. Sobra após operacionais = receita − operacionais.
 7. Dízimo = 10% da sobra após operacionais (zero se ela for negativa), se ligado.
 8. Sobra após dízimo = sobra após operacionais − dízimo.
@@ -132,12 +137,22 @@ Cascata do mês (tudo na moeda da conta; imposto e INSS nascem em real):
 
 Cotação das estimativas (converte o que está em real e ainda não foi pago):
 - Conta em real: não há conversão.
-- Senão, é sempre a cotação prevista do plano. Ela só muda quando você muda no Plano.
-- As outras cotações valem só para elas mesmas: a da nota, para a base do imposto daquela nota; a da retirada e a do pagamento, para o que saiu da conta naquela operação.
-- Limite conhecido: a prevista envelhece. Uma diferença de 3% na cotação muda 3% no que falta pagar, até você atualizar o Plano ou pagar a conta.
-- Se a prevista for zero e houver valor em real a converter (sem pagamento nem dispensa), a tela avisa que falta a cotação e os totais ficam incompletos.
+- Senão, é a cotação prevista. No mês aberto ela é a **cotação vigente**, calculada na leitura (nunca gravada pela transação):
+  - Começa em 6,0000, identificada como valor inicial.
+  - Cada retirada ou pagamento com valor em real e na moeda da conta informa uma cotação (real ÷ moeda). A cotação da nota não participa.
+  - Vale a transação de data mais recente (no pagamento, a data do pagamento), não a última digitada. Na mesma data, a gravada por último (hlc da linha; depois a chave). Apagar ou corrigir uma transação refaz a cotação.
+  - Participam o mês aberto e os fechados seguidos mais recentes com a moeda atual.
+  - A digitada no Plano vale até a próxima transação (de data igual ou posterior à digitação e gravada depois). Campo vazio ou zero volta ao automático. Digitar o mesmo valor da vigente não grava nada. Valor digitado antes da 0.6.0 (sem a data) perde para qualquer transação.
+- Só muda a previsão do que não foi pago: item pago usa o que saiu no próprio pagamento.
+- O mês fechado guarda, no fechamento, a cotação vigente, e uma transação nova não o muda. O plano de um mês fechado pode ser corrigido no Plano.
+- A cotação da nota vale só para a base do imposto daquela nota.
+- Cotação digitada na retirada ou no pagamento que difira mais de 10% da vigente: aviso, sem bloquear.
+- Limite conhecido: a vigente é a da última operação, que pode ser antiga ou fora do comum (taxa de um banco, erro de digitação). Uma diferença de 3% na cotação muda 3% no que falta pagar, até a próxima operação, um valor digitado no Plano ou o pagamento da conta. Em aparelhos diferentes, a ordem na mesma data depende do relógio de cada um.
+- Mês fechado antigo sem cotação (antes da 0.6.0), com valor em real a converter (sem pagamento nem dispensa): a tela avisa que falta a cotação e os totais ficam incompletos.
 
 Como a tela mostra (conta em moeda estrangeira):
+- Plano: o campo "Cotação prevista" mostra a vigente e, no mês aberto, de onde ela veio (valor inicial, digitada, da retirada ou do pagamento de tal dia). No mês fechado, a guardada no fechamento.
+- Mês: "na cotação X"; com a cotação inicial no mês aberto, um aviso com o link para o Plano. A Projeção diz qual cotação os custos em real usam.
 - Conta em real sem pagar: o valor em real é o principal, com "cerca de" na moeda da conta embaixo. Paga: o principal é o que saiu da conta, com o real e a cotação que saiu. Dispensada: o previsto riscado.
 - Totais ficam na moeda da conta. O dos operacionais leva "estimado" enquanto há conta em real sem pagar ou o imposto usa a receita prevista; o dos eletivos, enquanto há conta em real sem pagar; o do dízimo, enquanto ele não foi pago e a receita não está completa ou falta pagar algum operacional.
 
@@ -147,7 +162,7 @@ Caixa:
 
 Linha do tempo (Projeção da PJ):
 - Os meses fechados da moeda atual, o mês aberto e os 11 seguintes, com o caixa acumulado a partir do caixa inicial.
-- Meses futuros usam o plano aberto, com a cotação prevista dele, e supõem que você não distribui mais nada.
+- Meses futuros usam o plano aberto, com a cotação vigente, e supõem que você não distribui mais nada.
 - Meses fechados usam o próprio snapshot.
 
 Virada:
@@ -160,9 +175,9 @@ Ligar e desligar:
 
 Troca de moeda:
 - Só no mês aberto e só se ele não tem entradas, retiradas nem pagamentos. Senão, o app recusa e pede um mês sem lançamentos.
-- Para real: custos e receita prevista são convertidos pela cotação prevista. Sem ela, o app pede antes.
+- Para real: custos e receita prevista são convertidos pela cotação vigente.
 - De real para outra moeda: os custos continuam em real, e a receita prevista e a cotação zeram. Informe de novo.
-- Entre moedas estrangeiras: os números ficam e você revisa. A cotação prevista zera.
+- Entre moedas estrangeiras: os números ficam e você revisa. A cotação prevista zera e volta ao automático.
 - Em todos os casos, o caixa inicial zera.
 
 Caso de referência da PJ (dados fictícios, conta em euro, mês com receita completa, dízimo ligado):
@@ -175,7 +190,7 @@ entrada de € 5.000,00 com nota a 6,0000; imposto 6%; pró-labore R$ 2.000,00; 
 1. Virada de mês: o mês aberto é o mês cujo período contém hoje. Ao virar, o mês anterior é fechado com um snapshot do plano efetivo daquele mês. Revisto em 31/10/2026: meses fechados são EDITÁVEIS (lançamentos, entradas, contas, "receita completa" e o próprio plano do mês, que altera só o snapshot dele). Como não há saldo carregado entre meses, editar o passado não muda o mês aberto nem a projeção (exceção: compra parcelada, ver item 2). O dia de fechamento de um mês fechado não muda.
 2. Parcelas com data absoluta: primeiro mês (YearMonth), valor e total (nulo = sem fim). Ativa no mês m se 0 ≤ meses(primeiroMês→m) < total. Lançar parcelado no mês M (aberto ou fechado) com "parcela deste mês" = a ≥ 1: primeiroMês = M − (a − 1); a = 0: primeiroMês = M + 1. O seed (restam N) vira primeiroMês = out/2026, total = N. Decidido em 02/11/2026: compra parcelada lançada num mês FECHADO propaga. Ela entra no snapshot de M (sempre), nos meses fechados seguintes em que cobra e no plano atual se ainda não terminou; com isso o mês aberto e a projeção mudam, e a tela avisa antes e lista os meses alterados depois. Remover uma parcela no mês M tira a parcela de M em diante (fechados seguintes e plano atual); meses anteriores a M ficam como estão.
 3. Pagamentos de fixos e marcações de Oferta/Reserva são por (mês, conta).
-4. Backup v1: exportar/importar JSON com schemaVersion e UUIDs pelo seletor de arquivos do Android; importar faz upsert por id (não duplica). JSON com kotlinx.serialization. Importar substitui o plano e mescla o resto (lançamentos, entradas, pagamentos, marcações, meses fechados) por id/chave; o que só existe no aparelho fica. Os itens do seed têm UUIDs determinísticos, então restaurar num aparelho novo não duplica. O snapshot de mês fechado guarda só o plano (formato do backup); os números são recalculados do snapshot + dados do mês, que ficam somente leitura. Desde a decisão 10, o backup está na v4 e leva também a PJ (campo `business`, opcional). Arquivo sem `business` não mexe na PJ do aparelho. Com `business`, substitui plano, ligada/desligada e caixa inicial, mescla o resto por id ou chave e importa meses fechados só se forem anteriores ao mês aberto. Se o aparelho não tem PJ, o mês aberto vem do arquivo; se tem, fica o mais recente dos dois, e o mês aberto que ficou para trás fecha se tiver lançamentos. A v5 acrescenta os custos dispensados da PJ. v1 a v4 continuam aceitos.
+4. Backup v1: exportar/importar JSON com schemaVersion e UUIDs pelo seletor de arquivos do Android; importar faz upsert por id (não duplica). JSON com kotlinx.serialization. Importar substitui o plano e mescla o resto (lançamentos, entradas, pagamentos, marcações, meses fechados) por id/chave; o que só existe no aparelho fica. Os itens do seed têm UUIDs determinísticos, então restaurar num aparelho novo não duplica. O snapshot de mês fechado guarda só o plano (formato do backup); os números são recalculados do snapshot + dados do mês, que ficam somente leitura. Desde a decisão 10, o backup está na v4 e leva também a PJ (campo `business`, opcional). Arquivo sem `business` não mexe na PJ do aparelho. Com `business`, substitui plano, ligada/desligada e caixa inicial, mescla o resto por id ou chave e importa meses fechados só se forem anteriores ao mês aberto. Se o aparelho não tem PJ, o mês aberto vem do arquivo; se tem, fica o mais recente dos dois, e o mês aberto que ficou para trás fecha se tiver lançamentos. A v5 acrescenta os custos dispensados da PJ. A v6 acrescenta a data em que a cotação prevista da PJ foi digitada (`plannedRateSetAt`; banco v8). v1 a v5 continuam aceitos.
 5. Percentual da oferta guardado em pontos-base (200 = 2%) sobre a receita, para não usar ponto flutuante. Arredondamento meio-para-cima, como Math.round.
 6. Dia de fechamento (decidido em 31/10/2026; exemplo usado abaixo: fechamento no dia 2). O plano tem `closingDay` (1 a 28; vazio = fim do mês, mês do calendário). O MÊS INTEIRO segue esse período (cartão, dinheiro, entradas e contas): o dia de fechamento já pertence ao mês seguinte (a partir das 00:00). Com dia 2, "Outubro" vai de 02/10 a 01/11 (o nome é o do mês em que o período começa) e a virada acontece às 00:00 do dia 2. Dia 1 equivale ao mês do calendário. Cada mês usa o próprio dia: o período de m começa no dia seguinte ao fim de m−1 e termina na véspera do dia D de m+1. Mudar o dia vale só daqui para frente (o mês de transição fica mais longo ou mais curto, sem buraco). O primeiro mês do app começa no dia 1. Lançamentos com data fora do período do mês são recusados.
 7. Conta dispensada (decidido em 03/11/2026): um fixo no extrato pode ser dispensado num mês (alguém pagou, crédito com a empresa etc.) sem sair do plano. Guardado por (mês, conta), como os pagamentos; dispensar apaga o pagamento do mês e pagar apaga a dispensa (se as duas existirem, vale o pago). No mês com realizado, o fixo dispensado vale 0 na regra 3, então o teto e a margem livre sobem pelo valor dele; meses futuros e a projeção seguem o previsto. Vale também para mês fechado. Só para fixos no extrato: Oferta e Reserva são alocações (regra 2), não contas. Sem motivo no MVP. Backup v3 leva as dispensas (billSkips); v1 e v2 continuam aceitos.
@@ -194,10 +209,11 @@ entrada de € 5.000,00 com nota a 6,0000; imposto 6%; pró-labore R$ 2.000,00; 
    - Conflito: duas versões do mesmo registro feitas sem que uma tenha visto a outra (cada versão leva o HLC da versão de que partiu). O app resolve sozinho pela regra acima e avisa nos dois aparelhos ("N conflitos resolvidos"), mostrando o que venceu e o que perdeu. Quem detecta o conflito grava um aviso de conflito (registro `data` com chave determinística, então detectar duas vezes não duplica), e o aviso sincroniza para os outros aparelhos. Cada conflito pode ser desfeito individualmente enquanto o registro não tiver sido editado de novo; desfazer grava a versão perdedora como uma nova edição e marca o aviso como resolvido. Um membro não desfaz conflitos do plano. Itens do seed e fechamentos automáticos que perdem não geram aviso, e duas exclusões do mesmo registro também não.
    - PJ (27/12/2026): sincroniza pelas mesmas regras. Plano (configurações, custos e meses fechados) é `plan`, então a edição de um membro vira proposta; entradas, retiradas, pagamentos, dispensas e status de mês são `data`. As chaves começam com `business/`. Ligar a PJ e o mês aberto dela são de cada aparelho (business_state) e não sincronizam: um celular pode mostrar a PJ e o outro não. Trocar a moeda da conta é só do dono, porque mexe em vários itens de uma vez. Ligar a PJ sem configurar nada não envia nada. Quando o dono aprova a remoção de um custo, o pagamento e a dispensa dele naquele mês saem junto.
    - Versões diferentes do app: a versão sem PJ ignora os registros `business/`. A PJ existiu só local nos bancos v5 e v6; a migração para o v7 dá a cada linha os metadados de sync e põe tudo na fila de envio. O aparelho também baixa tudo de novo (lastSeq volta a 0), para não perder o que ignorou. Num aparelho membro, o plano da PJ que já existia fica com prioridade mínima e não sobe: vale o do dono assim que chegar. Se a PJ está no celular do membro, leve-a para o do dono por backup. Enquanto o dono não atualizar, ele não deve aprovar propostas da PJ: a versão antiga não sabe aplicá-las.
+   - Cotação automática (27/12/2026): a cotação vigente não sincroniza, é calculada em cada aparelho a partir das retiradas e pagamentos. O plano leva só a digitada e quando foi digitada; aparelhos na 0.5.0 ignoram o campo novo.
    - Mês aberto (app_state) é local de cada aparelho e não sincroniza.
    - Duplicatas reais (os dois lançam a mesma compra) não são conflito, porque os ids são diferentes. Fora do escopo desta decisão.
    - Meses fechados no sync: o plano de cada mês fechado é gravado item a item, como o plano atual (escopo = o mês; o plano atual tem escopo `current`). Na virada, cada aparelho copia o plano atual para o mês que fechou com HLC mínimo (baseline). O snapshot que o celular de um membro cria sozinho é provisório: cede a qualquer snapshot vindo do servidor, mesmo perdendo no desempate pelo conteúdo. A data/hora do fechamento é só local e não sincroniza.
    - UX do compartilhamento (fase 5, 09/12/2026): a tela Compartilhamento abre por um card no topo do Plano. Entrar em um orçamento SUBSTITUI os dados do aparelho pelos do orçamento (aviso claro, atalho para exportar backup antes e confirmação). O convite só é oferecido por QR, presencialmente (ele leva a chave: não há botão de enviar por mensagem; vale 10 minutos, uma vez, e some da memória ao fechar a tela). O código de recuperação aparece uma única vez, com botão de copiar, e só se sai da tela depois de marcar "Guardei o código". Membros veem o plano OFICIAL; editar vira proposta ("Proposta enviada ao dono"), listada em "Suas propostas" (aguardando, aprovada ou recusada; "Cancelar" e "OK" apagam a proposta). Num item novo o membro informa nome e valor juntos, já que o item só existe depois da aprovação. O dono vê "Propostas pendentes" no Plano (com quem propôs e aviso se o item mudou depois) e um ponto na aba Plano. Mudar só a posição de itens (remover um item reordena os de baixo) não gera proposta. Conflitos aparecem como um banner no topo da tela Mês ("N conflitos resolvidos na sincronização"), com a lista do que ficou e do que perdeu, e "Desfazer" (só quando ainda vale) ou "Dispensar".
 9. Categorias fixas revistas (decidido em 09/12/2026): a categoria "Variáveis" sai e entra "Reembolsáveis" (fora das contas; ver revisão abaixo). Os lançamentos de "Variáveis" passam para "Genérico", e o previsto de "Variáveis" é somado ao de "Genérico", para a projeção não mudar. Vale para o plano atual, para os snapshots de meses fechados e para backups antigos importados. Os casos de referência do protótipo (que ainda tem "Variáveis" com previsto 0) não mudam.
    Revisto em 09/12/2026: Reembolsáveis tem id fixo `reimbursable` (como o Desfrute) e NÃO entra em nenhuma conta: fica fora das variáveis (regra 8), do capital de giro usado (regra 11), do uso do cartão (regra 10) e da margem; o previsto dela não entra na projeção (regra 13) e não é editável. Ela aparece em "Variáveis no mês" com total e quantidade de lançamentos, marcada "a cobrar, fora da conta", para saber quanto cobrar no fim do mês.
-10. PJ como fluxo separado (decidido em 27/12/2026). A PJ é opcional e tem contas próprias: moeda principal única (Euro, Dólar ou Real), cascata, caixa e linha do tempo. PJ e PF não se misturam nos cálculos. Cotações são inteiros em décimos de milésimo (6,0500 = 60.500). Mês fechado usa sempre a soma das entradas, nunca a receita prevista. Toda estimativa usa a cotação prevista do plano (revisto em 27/12/2026: antes valia a última cotação informada no mês, e registrar uma retirada mudava o valor de contas que ninguém tinha tocado). Troca de moeda só em mês vazio. Backup v4 leva a PJ (item 4). A PJ sincroniza como o PF (item 8). Fora de escopo: conversão automática de câmbio, mais de uma moeda de conta ao mesmo tempo, custo numa terceira moeda e lançamento automático entre PJ e PF. A Projeção ganha meses fechados e rolagem (item 13).
+10. PJ como fluxo separado (decidido em 27/12/2026). A PJ é opcional e tem contas próprias: moeda principal única (Euro, Dólar ou Real), cascata, caixa e linha do tempo. PJ e PF não se misturam nos cálculos. Cotações são inteiros em décimos de milésimo (6,0500 = 60.500). Mês fechado usa sempre a soma das entradas, nunca a receita prevista. Toda estimativa usa a cotação prevista, que no mês aberto acompanha as retiradas e os pagamentos (revisto em 27/12/2026: primeiro valia a última cotação informada no mês, depois só a do plano; nova revisão em 27/12/2026, porque o usuário quer a cotação acompanhando as transações, visível no campo). Troca de moeda só em mês vazio. O backup leva a PJ desde a v4 (item 4). A PJ sincroniza como o PF (item 8). Fora de escopo: conversão automática de câmbio, mais de uma moeda de conta ao mesmo tempo, custo numa terceira moeda e lançamento automático entre PJ e PF. A Projeção ganha meses fechados e rolagem (item 13).

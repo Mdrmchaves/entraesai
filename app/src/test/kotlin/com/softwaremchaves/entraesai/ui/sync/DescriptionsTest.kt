@@ -130,7 +130,7 @@ class DescriptionsTest {
         fun settings(rate: Long, tithe: Boolean) = """{"openingCash":0,"currency":"EUR","plannedIncome":0,"plannedRate":$rate,""" +
             """"taxBasisPointsOfNotes":0,"grossProLabore":0,"inssBasisPointsOfProLabore":1100,"titheEnabled":$tithe}"""
         assertEquals(
-            "PJ: Cotação prevista: não informada → 6,0500; Desligar o dízimo",
+            "PJ: Cotação prevista: automática → 6,0500; Desligar o dízimo",
             describeProposal("business/plan/current/settings", null, settings(60_500, false)),
         )
         assertEquals(

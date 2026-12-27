@@ -7,6 +7,10 @@ import com.softwaremchaves.entraesai.domain.BusinessCost
 import com.softwaremchaves.entraesai.domain.BusinessCurrency
 import com.softwaremchaves.entraesai.domain.BusinessIncomeEntry
 import com.softwaremchaves.entraesai.domain.BusinessPayment
+import com.softwaremchaves.entraesai.domain.BusinessWithdrawal
+import com.softwaremchaves.entraesai.domain.INITIAL_RATE
+import com.softwaremchaves.entraesai.domain.RateSource
+import com.softwaremchaves.entraesai.domain.calculateBusinessMonth
 import com.softwaremchaves.entraesai.domain.TAX_ID
 import com.softwaremchaves.entraesai.domain.TITHE_ID
 import java.time.LocalDate
@@ -231,6 +235,103 @@ class BusinessRepositoryTest {
         repo.setCostSkipped(oct, "c1", true)
         repo.updatePlan(oct) { it.copy(electiveCosts = emptyList()) }
         assertTrue(repo.current().open.data.skips.isEmpty())
+    }
+
+    private val internet = BusinessCost("c1", "Internet", 60_000, inBrl = true)
+    private val domain = BusinessCost("c2", "Domínio", 60_000, inBrl = true)
+
+    /** Retirada de 1.000,00 na moeda da conta à cotação [rate]. */
+    private fun withdrawal(rate: Long, date: LocalDate = oct15, id: String = "w1") =
+        BusinessWithdrawal(id, "Lucros", 100_000, rate * 10, date)
+
+    private suspend fun BusinessRepository.costAmount(id: String) =
+        calculateBusinessMonth(current().open).operational.first { it.id == id }.amount
+
+    @Test
+    fun retiradaMudaACotacaoEAPrevisaoDoNaoPagoEApagarVolta() = runBlocking<Unit> {
+        val repo = BusinessRepository(newDatabase())
+        repo.setEnabled(true, oct15)
+        repo.updatePlan(oct) { it.copy(operationalCosts = listOf(internet, domain)) }
+        repo.pay(BusinessPayment(oct, "c2", 9_000, null, oct15.minusDays(1)))
+        assertEquals(RateSource.INITIAL, repo.current().rate!!.source)
+        assertEquals(INITIAL_RATE, repo.current().open.plan.plannedRate)
+        assertEquals(10_000, repo.costAmount("c1"))
+
+        repo.saveWithdrawal(oct, withdrawal(50_000))
+        assertEquals(50_000, repo.current().open.plan.plannedRate)
+        assertEquals(12_000, repo.costAmount("c1"))
+        assertEquals(9_000, calculateBusinessMonth(repo.current().open).operational.first { it.id == "c2" }.effective)
+
+        repo.deleteWithdrawal("w1")
+        assertEquals(INITIAL_RATE, repo.current().open.plan.plannedRate)
+        assertEquals(10_000, repo.costAmount("c1"))
+    }
+
+    @Test
+    fun cotacaoDigitadaValeAteAProximaTransacaoENaoEGravadaPorOutraEdicao() = runBlocking<Unit> {
+        val db = newDatabase()
+        val repo = BusinessRepository(db)
+        repo.setEnabled(true, LocalDate.now())
+        val month = YearMonth.now()
+        val today = LocalDate.now()
+        suspend fun stored() = db.businessDao().planSettings("current")!!
+
+        repo.saveWithdrawal(month, withdrawal(50_000, today))
+        repo.updatePlan(month) { it.copy(grossProLabore = 100_000) }
+        assertEquals(0, stored().plannedRate) // a vigente não é gravada
+
+        repo.setPlannedRate(month, 50_000) // igual à vigente: nada muda
+        assertEquals(0, stored().plannedRateSetAt)
+
+        // Digitada depois da retirada (o relógio do hlc pode estar no mesmo milissegundo).
+        val typedAt = System.currentTimeMillis() + 1
+        repo.setPlannedRate(month, 61_000, typedAt)
+        assertEquals(RateSource.TYPED, repo.current().rate!!.source)
+        assertEquals(61_000, repo.current().open.plan.plannedRate)
+
+        Thread.sleep(5)
+        repo.saveWithdrawal(month, withdrawal(52_000, today, "w2"))
+        assertEquals(52_000, repo.current().open.plan.plannedRate)
+
+        repo.setPlannedRate(month, 0)
+        assertEquals(0, stored().plannedRate)
+        assertEquals(0, stored().plannedRateSetAt)
+    }
+
+    @Test
+    fun viradaGuardaACotacaoEUmaRetiradaNovaNaoMudaOMesFechado() = runBlocking<Unit> {
+        val repo = BusinessRepository(newDatabase())
+        repo.setEnabled(true, oct15)
+        repo.saveWithdrawal(oct, withdrawal(50_000))
+        repo.start(LocalDate.of(2026, 11, 2))
+        assertEquals(50_000, repo.current().month(oct)!!.plan.plannedRate)
+        assertEquals(0, repo.current().month(oct)!!.plan.plannedRateSetAt)
+        assertEquals(50_000, repo.current().open.plan.plannedRate)
+
+        repo.saveWithdrawal(nov, withdrawal(55_000, LocalDate.of(2026, 11, 3), "w2"))
+        assertEquals(55_000, repo.current().open.plan.plannedRate)
+        assertEquals(50_000, repo.current().month(oct)!!.plan.plannedRate)
+    }
+
+    @Test
+    fun moedaTrocadaIgnoraAsConversoesAntigas() = runBlocking<Unit> {
+        val repo = BusinessRepository(newDatabase())
+        repo.setEnabled(true, oct15)
+        repo.saveWithdrawal(oct, withdrawal(50_000))
+        repo.start(LocalDate.of(2026, 11, 2))
+        repo.changeCurrency(BusinessCurrency.USD)
+        assertEquals(RateSource.INITIAL, repo.current().rate!!.source)
+        assertEquals(INITIAL_RATE, repo.current().open.plan.plannedRate)
+    }
+
+    @Test
+    fun trocaParaRealConvertePelaCotacaoVigente() = runBlocking<Unit> {
+        val repo = BusinessRepository(newDatabase())
+        repo.setEnabled(true, oct15)
+        repo.updatePlan(oct) { it.copy(plannedIncome = 100_000) }
+        repo.changeCurrency(BusinessCurrency.BRL)
+        assertEquals(600_000, repo.current().open.plan.plannedIncome)
+        assertNull(repo.current().rate)
     }
 
     @Test

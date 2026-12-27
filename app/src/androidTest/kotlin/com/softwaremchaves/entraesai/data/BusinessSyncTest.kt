@@ -14,6 +14,7 @@ import com.softwaremchaves.entraesai.domain.BusinessIncomeEntry
 import com.softwaremchaves.entraesai.domain.BusinessPayment
 import com.softwaremchaves.entraesai.domain.BusinessPlan
 import com.softwaremchaves.entraesai.domain.BusinessWithdrawal
+import com.softwaremchaves.entraesai.domain.INITIAL_RATE
 import com.softwaremchaves.entraesai.domain.sync.DeviceRole
 import com.softwaremchaves.entraesai.domain.sync.canWrite
 import java.time.LocalDate
@@ -110,7 +111,7 @@ class BusinessSyncTest {
         val a = Device(DeviceRole.OWNER).pair()
         a.repo.setEnabled(true, oct15)
         assertTrue(a.store.pending().isEmpty())
-        assertEquals(BusinessPlan(), a.books().open.plan)
+        assertEquals(BusinessPlan(plannedRate = INITIAL_RATE), a.books().open.plan)
         // Só o custo vai: a configuração padrão não pode vencer a de outro aparelho.
         a.repo.updatePlan(oct) { it.copy(operationalCosts = listOf(internet)) }
         assertEquals(listOf("business/plan/current/cost/c1"), a.store.pending().map { it.key })

@@ -11,6 +11,7 @@ import com.softwaremchaves.entraesai.domain.brlToAccount
 import com.softwaremchaves.entraesai.domain.calculateBusinessMonth
 import com.softwaremchaves.entraesai.domain.carriedCash
 import com.softwaremchaves.entraesai.domain.effectiveRate
+import com.softwaremchaves.entraesai.domain.isUnusualRate
 import com.softwaremchaves.entraesai.domain.parseMoney
 import com.softwaremchaves.entraesai.domain.parseRate
 import com.softwaremchaves.entraesai.ui.money
@@ -36,6 +37,8 @@ class WithdrawalViewModel(private val repository: BusinessRepository, selectedMo
     data class Content(
         val currency: BusinessCurrency,
         val plannedRate: Long,
+        /** Cotação vigente, para conferir a digitada; 0 se o mês é de outra moeda ou a conta é em real. */
+        val currentRate: Long,
         /** Ainda dá para distribuir do mês (nunca negativo). */
         val fromMonth: Long,
         /** Do mês mais o caixa; nulo se o caixa não é conhecido. */
@@ -62,6 +65,7 @@ class WithdrawalViewModel(private val repository: BusinessRepository, selectedMo
             Content(
                 currency = m.plan.currency,
                 plannedRate = m.plan.plannedRate,
+                currentRate = books.rate?.rate?.takeIf { m.plan.currency == books.open.plan.currency } ?: 0,
                 fromMonth = r.remaining.coerceAtLeast(0),
                 withCash = carriedCash(books, month)?.plus(r.remaining),
                 withdrawals = m.data.withdrawals.sortedByDescending { it.date }.map {
@@ -95,6 +99,9 @@ class WithdrawalViewModel(private val repository: BusinessRepository, selectedMo
         }
         return conversion.takeIf { it.amount > 0 && it.brlAmount > 0 }
     }
+
+    /** A cotação digitada, se for muito diferente da vigente; senão, nula. */
+    fun unusualRate(rateText: String, current: Long): Long? = parseRate(rateText).takeIf { isUnusualRate(it, current) }
 
     /** Devolve true se os dados são válidos (a tela limpa o formulário). */
     fun save(amountText: String, rateText: String, typedInBrl: Boolean, name: String, date: LocalDate): Boolean {

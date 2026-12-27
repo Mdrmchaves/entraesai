@@ -40,7 +40,7 @@ class BackupFormatTest {
     fun `ida e volta preserva tudo`() {
         val text = encodeBackup(file)
         assertEquals(file, decodeBackup(text))
-        assertTrue("\"schemaVersion\": 5" in text)
+        assertTrue("\"schemaVersion\": 6" in text)
         assertTrue("\"amount\": 900000" in text) // centavos inteiros, nunca decimal
     }
 
@@ -144,6 +144,23 @@ class BackupFormatTest {
         val v4 = encodeBackup(file.copy(schemaVersion = 4, business = business.copy(skips = emptyList()))).replace(Regex(""""skips": \[\s*],\s*"""), "")
         assertTrue("\"skips\"" !in v4)
         assertEquals(emptyList(), decodeBackup(v4).business!!.skips)
+    }
+
+    @Test
+    fun `backup v6 leva quando a cotacao foi digitada`() {
+        val typed = business.copy(plan = businessPlan.copy(plannedRateSetAt = 1_765_100_000_000).toDto())
+        val decoded = decodeBackup(encodeBackup(file.copy(business = typed)))
+        assertEquals(1_765_100_000_000, decoded.business!!.plan.toDomain().plannedRateSetAt)
+    }
+
+    @Test
+    fun `backup v5 sem data da cotacao continua sendo aceito`() {
+        val v5 = encodeBackup(file.copy(schemaVersion = 5, business = business))
+            .replace(Regex(""",\s*"plannedRateSetAt": 0"""), "")
+        assertTrue("plannedRateSetAt" !in v5)
+        val decoded = decodeBackup(v5)
+        assertEquals(5, decoded.schemaVersion)
+        assertEquals(business, decoded.business)
     }
 
     @Test
