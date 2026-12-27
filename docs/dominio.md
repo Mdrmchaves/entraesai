@@ -42,6 +42,7 @@ Glossário da PJ (nomes reais do código, em Business.kt):
 | Custos operacionais | operationalCosts |
 | Custos eletivos | electiveCosts |
 | Pagamento (de um item da PJ) | BusinessPayment |
+| Custo dispensado no mês (da PJ) | BusinessSkip |
 | Retirada (distribuição de lucros) | BusinessWithdrawal |
 | Disponível para distribuir | available |
 | Sobra do mês (vai para o caixa) | remaining |
@@ -113,25 +114,26 @@ Dados:
 - Plano (vale para o mês aberto e os futuros; cada mês fechado guarda o seu): receita prevista e cotação prevista (esta ignorada em conta em real); alíquota do imposto sobre o total das notas em real; pró-labore bruto em real; alíquota do INSS sobre o pró-labore (padrão 11%); dízimo ligado ou não; custos operacionais e eletivos (nome, valor, dia opcional 1 a 31, e se o valor está em real ou na moeda da conta).
 - Mês: entradas (nome, valor na moeda da conta, cotação da nota em real, data); marcação "receita completa"; retiradas (nome, valor que saiu da conta, valor em real, data); pagamentos por (mês, custo): valor que saiu da conta e, se a conta não é em real, o valor em real.
 - O mês da PJ é o mês do calendário. Entrada e retirada têm data dentro do mês. Pagamento vale entre o dia 1 do mês e o último dia do 2º mês seguinte (o DAS vence no mês seguinte).
-- Remover um custo apaga o pagamento dele só no mês editado (aberto ou fechado). Imposto, INSS e dízimo nunca são apagados assim.
+- Custo dispensado (27/12/2026, mesma ideia da decisão 7): qualquer item dos operacionais (inclusive imposto e INSS) ou dos eletivos pode ser dispensado num mês, aberto ou fechado, sem sair do plano. Vale 0 naquele mês; os meses futuros seguem o previsto. Dispensar um operacional aumenta a base do dízimo. Guardado por (mês, custo): dispensar apaga o pagamento, pagar apaga a dispensa e, se as duas existirem, vale o pago. O dízimo não se dispensa (desliga-se no plano). Dispensa não conta como lançamento (troca de moeda, religar a PJ). Banco v6, backup v5 (`business.skips`).
+- Remover um custo apaga o pagamento e a dispensa dele só no mês editado (aberto ou fechado). Imposto, INSS e dízimo nunca são apagados assim.
 
 Cascata do mês (tudo na moeda da conta; imposto e INSS nascem em real):
 1. Receita: no mês aberto, a prevista até marcar "receita completa" com pelo menos uma entrada; depois, a soma das entradas. Mês fechado: sempre a soma das entradas. Mês futuro: a prevista.
 2. Notas em real: soma de cada entrada convertida pela cotação da própria nota.
 3. Imposto: alíquota × notas em real, arredondado meio para cima.
 4. INSS: alíquota × pró-labore bruto.
-5. Operacionais: imposto, INSS e custos operacionais. Cada item vale o pagamento do mês se foi pago; senão, o previsto. Imposto e INSS, em real, viram moeda da conta pela cotação de referência.
+5. Operacionais: imposto, INSS e custos operacionais. Cada item vale o pagamento do mês se foi pago, 0 se foi dispensado; senão, o previsto. Imposto e INSS, em real, viram moeda da conta pela cotação de referência.
 6. Sobra após operacionais = receita − operacionais.
 7. Dízimo = 10% da sobra após operacionais (zero se ela for negativa), se ligado.
 8. Sobra após dízimo = sobra após operacionais − dízimo.
-9. Eletivos: pago ou previsto.
+9. Eletivos: pago, 0 se dispensado, ou previsto.
 10. Disponível = sobra após dízimo − eletivos.
 11. Sobra do mês = disponível − retiradas do mês. Vai para o caixa; negativa sai do caixa.
 
 Cotação de referência (converte o que não foi pago e o que está em real):
 - Conta em real: não há conversão.
 - Senão, a cotação mais recente informada no mês, entre as conversões (retiradas e pagamentos: valor em real ÷ valor da conta) e as cotações das notas. Na mesma data, conversão vence nota. Sem nenhuma, vale a cotação prevista do plano.
-- Se a referência for zero e houver custo em real sem pagamento, a tela avisa que falta a cotação e os totais ficam incompletos.
+- Se a referência for zero e houver custo em real sem pagamento nem dispensa, a tela avisa que falta a cotação e os totais ficam incompletos.
 
 Caixa:
 - Caixa que veio = caixa inicial + sobras de todos os meses anteriores da mesma moeda. Meses de outra moeda não entram.
@@ -167,7 +169,7 @@ entrada de € 5.000,00 com nota a 6,0000; imposto 6%; pró-labore R$ 2.000,00; 
 1. Virada de mês: o mês aberto é o mês cujo período contém hoje. Ao virar, o mês anterior é fechado com um snapshot do plano efetivo daquele mês. Revisto em 31/10/2026: meses fechados são EDITÁVEIS (lançamentos, entradas, contas, "receita completa" e o próprio plano do mês, que altera só o snapshot dele). Como não há saldo carregado entre meses, editar o passado não muda o mês aberto nem a projeção (exceção: compra parcelada, ver item 2). O dia de fechamento de um mês fechado não muda.
 2. Parcelas com data absoluta: primeiro mês (YearMonth), valor e total (nulo = sem fim). Ativa no mês m se 0 ≤ meses(primeiroMês→m) < total. Lançar parcelado no mês M (aberto ou fechado) com "parcela deste mês" = a ≥ 1: primeiroMês = M − (a − 1); a = 0: primeiroMês = M + 1. O seed (restam N) vira primeiroMês = out/2026, total = N. Decidido em 02/11/2026: compra parcelada lançada num mês FECHADO propaga. Ela entra no snapshot de M (sempre), nos meses fechados seguintes em que cobra e no plano atual se ainda não terminou; com isso o mês aberto e a projeção mudam, e a tela avisa antes e lista os meses alterados depois. Remover uma parcela no mês M tira a parcela de M em diante (fechados seguintes e plano atual); meses anteriores a M ficam como estão.
 3. Pagamentos de fixos e marcações de Oferta/Reserva são por (mês, conta).
-4. Backup v1: exportar/importar JSON com schemaVersion e UUIDs pelo seletor de arquivos do Android; importar faz upsert por id (não duplica). JSON com kotlinx.serialization. Importar substitui o plano e mescla o resto (lançamentos, entradas, pagamentos, marcações, meses fechados) por id/chave; o que só existe no aparelho fica. Os itens do seed têm UUIDs determinísticos, então restaurar num aparelho novo não duplica. O snapshot de mês fechado guarda só o plano (formato do backup); os números são recalculados do snapshot + dados do mês, que ficam somente leitura. Desde a decisão 10, o backup está na v4 e leva também a PJ (campo `business`, opcional). Arquivo sem `business` não mexe na PJ do aparelho. Com `business`, substitui plano, ligada/desligada e caixa inicial, mescla o resto por id ou chave e importa meses fechados só se forem anteriores ao mês aberto. Se o aparelho não tem PJ, o mês aberto vem do arquivo; se tem, fica o mais recente dos dois, e o mês aberto que ficou para trás fecha se tiver lançamentos. v1 a v3 continuam aceitos.
+4. Backup v1: exportar/importar JSON com schemaVersion e UUIDs pelo seletor de arquivos do Android; importar faz upsert por id (não duplica). JSON com kotlinx.serialization. Importar substitui o plano e mescla o resto (lançamentos, entradas, pagamentos, marcações, meses fechados) por id/chave; o que só existe no aparelho fica. Os itens do seed têm UUIDs determinísticos, então restaurar num aparelho novo não duplica. O snapshot de mês fechado guarda só o plano (formato do backup); os números são recalculados do snapshot + dados do mês, que ficam somente leitura. Desde a decisão 10, o backup está na v4 e leva também a PJ (campo `business`, opcional). Arquivo sem `business` não mexe na PJ do aparelho. Com `business`, substitui plano, ligada/desligada e caixa inicial, mescla o resto por id ou chave e importa meses fechados só se forem anteriores ao mês aberto. Se o aparelho não tem PJ, o mês aberto vem do arquivo; se tem, fica o mais recente dos dois, e o mês aberto que ficou para trás fecha se tiver lançamentos. A v5 acrescenta os custos dispensados da PJ. v1 a v4 continuam aceitos.
 5. Percentual da oferta guardado em pontos-base (200 = 2%) sobre a receita, para não usar ponto flutuante. Arredondamento meio-para-cima, como Math.round.
 6. Dia de fechamento (decidido em 31/10/2026; exemplo usado abaixo: fechamento no dia 2). O plano tem `closingDay` (1 a 28; vazio = fim do mês, mês do calendário). O MÊS INTEIRO segue esse período (cartão, dinheiro, entradas e contas): o dia de fechamento já pertence ao mês seguinte (a partir das 00:00). Com dia 2, "Outubro" vai de 02/10 a 01/11 (o nome é o do mês em que o período começa) e a virada acontece às 00:00 do dia 2. Dia 1 equivale ao mês do calendário. Cada mês usa o próprio dia: o período de m começa no dia seguinte ao fim de m−1 e termina na véspera do dia D de m+1. Mudar o dia vale só daqui para frente (o mês de transição fica mais longo ou mais curto, sem buraco). O primeiro mês do app começa no dia 1. Lançamentos com data fora do período do mês são recusados.
 7. Conta dispensada (decidido em 03/11/2026): um fixo no extrato pode ser dispensado num mês (alguém pagou, crédito com a empresa etc.) sem sair do plano. Guardado por (mês, conta), como os pagamentos; dispensar apaga o pagamento do mês e pagar apaga a dispensa (se as duas existirem, vale o pago). No mês com realizado, o fixo dispensado vale 0 na regra 3, então o teto e a margem livre sobem pelo valor dele; meses futuros e a projeção seguem o previsto. Vale também para mês fechado. Só para fixos no extrato: Oferta e Reserva são alocações (regra 2), não contas. Sem motivo no MVP. Backup v3 leva as dispensas (billSkips); v1 e v2 continuam aceitos.

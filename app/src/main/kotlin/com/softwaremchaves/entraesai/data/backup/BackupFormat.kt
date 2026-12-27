@@ -23,8 +23,9 @@ import kotlinx.serialization.json.Json
  * datas ISO ("2026-10-31"), meses "2026-10". @Serializable faz o plugin gerar o (de)serializador.
  */
 
-// v2: plan.closingDay (dia de fechamento). v3: billSkips (contas dispensadas). v4: business (PJ). Arquivos v1 a v3 continuam sendo aceitos.
-const val BACKUP_SCHEMA_VERSION = 4
+// v2: plan.closingDay (dia de fechamento). v3: billSkips (contas dispensadas). v4: business (PJ).
+// v5: business.skips (custos da PJ dispensados). Arquivos v1 a v4 continuam sendo aceitos.
+const val BACKUP_SCHEMA_VERSION = 5
 
 val backupJson = Json {
     prettyPrint = true

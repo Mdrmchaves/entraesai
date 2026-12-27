@@ -78,6 +78,43 @@ class BusinessTest {
     }
 
     @Test
+    fun `custo dispensado vale zero so no mes e aumenta a base do dizimo`() {
+        val r = calc(d = data.copy(skips = listOf(BusinessSkip(month, "o2"), BusinessSkip(month, "e1"), BusinessSkip(month.plusMonths(1), "o1"))))
+        assertEquals(listOf(false, false, false, true), r.operational.map { it.skipped })
+        assertEquals(5_000, r.operational[3].amount) // o previsto continua visível
+        assertEquals(43_667, r.operationalTotal)
+        assertEquals(45_633, r.tithe!!.amount)
+        assertEquals(0, r.electiveTotal)
+        assertEquals(410_700, r.available)
+        // Mês fechado segue a mesma regra; mês futuro volta ao previsto.
+        val d = data.copy(skips = listOf(BusinessSkip(month, "e1")))
+        assertEquals(0, calc(d = d, open = false).electiveTotal)
+        val row = businessTimeline(books(BusinessMonth(plan, d, isOpen = true)))
+        val without = businessTimeline(books(BusinessMonth(plan, data, isOpen = true)))
+        assertEquals(20_000, row[0].available - without[0].available)
+        assertEquals(without[1].available, row[1].available)
+    }
+
+    @Test
+    fun `pagamento vence a dispensa e o dizimo nao se dispensa`() {
+        val d = data.copy(payments = listOf(payment("e1", 19_000, null)), skips = listOf(BusinessSkip(month, "e1"), BusinessSkip(month, TITHE_ID)))
+        val r = calc(d = d)
+        assertFalse(r.elective[0].skipped)
+        assertEquals(19_000, r.electiveTotal)
+        assertFalse(r.tithe!!.skipped)
+        assertEquals(45_133, r.tithe!!.effective)
+    }
+
+    @Test
+    fun `custo em real dispensado nao pede cotacao`() {
+        val p = plan.copy(plannedRate = 0)
+        val empty = BusinessMonthData(month)
+        assertTrue(calc(p, empty).rateMissing)
+        assertTrue(calc(p, empty.copy(skips = listOf(INSS_ID, "o1").map { BusinessSkip(month, it) })).rateMissing) // falta o imposto
+        assertFalse(calc(p, empty.copy(skips = listOf(TAX_ID, INSS_ID, "o1").map { BusinessSkip(month, it) })).rateMissing)
+    }
+
+    @Test
     fun `cotacao de referencia pela data com conversao vencendo o empate`() {
         assertEquals(60_000, referenceRate(plan, BusinessMonthData(month)))
         val note = BusinessIncomeEntry("i", "A", 100, 61_000, day)

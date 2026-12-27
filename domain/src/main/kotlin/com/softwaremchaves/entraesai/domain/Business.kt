@@ -54,14 +54,23 @@ data class BusinessWithdrawal(val id: String, val name: String, val amount: Long
 /** Pagamento por (mês, item): [amount] saiu da conta; [brlAmount] é o valor da conta quando ela é em real. */
 data class BusinessPayment(val month: YearMonth, val costId: String, val amount: Long, val brlAmount: Long?, val date: LocalDate)
 
+/** Custo dispensado no mês: vale zero só nele e continua no plano. Vale para operacionais (com imposto e INSS) e eletivos. */
+data class BusinessSkip(val month: YearMonth, val costId: String)
+
 data class BusinessMonthData(
     val month: YearMonth,
     val incomeEntries: List<BusinessIncomeEntry> = emptyList(),
     val incomeComplete: Boolean = false,
     val withdrawals: List<BusinessWithdrawal> = emptyList(),
     val payments: List<BusinessPayment> = emptyList(),
+    val skips: List<BusinessSkip> = emptyList(),
 ) {
+    /** Só lançamentos contam: um mês que só tem dispensas continua vazio. */
     val isEmpty: Boolean get() = incomeEntries.isEmpty() && withdrawals.isEmpty() && payments.isEmpty()
+
+    /** Pagamento vence a dispensa, como no PF. O dízimo não se dispensa: ele se desliga no plano. */
+    fun isSkipped(costId: String): Boolean = costId != TITHE_ID &&
+        payments.none { it.month == month && it.costId == costId } && skips.any { it.month == month && it.costId == costId }
 }
 
 data class BusinessMonth(val plan: BusinessPlan, val data: BusinessMonthData, val isOpen: Boolean) {
@@ -82,9 +91,11 @@ data class BusinessItem(
     val brlAmount: Long?,
     val day: Int?,
     val payment: BusinessPayment?,
+    /** Dispensado neste mês: não está pago nem pendente. */
+    val skipped: Boolean = false,
 ) {
-    /** Pago vence o previsto. */
-    val effective: Long get() = payment?.amount ?: amount
+    /** Pago vence o previsto; dispensado vale zero. */
+    val effective: Long get() = payment?.amount ?: if (skipped) 0 else amount
 }
 
 data class BusinessResult(
@@ -175,6 +186,7 @@ private fun cascade(plan: BusinessPlan, data: BusinessMonthData, confirmed: Bool
             brlAmount = if (brl) amount else null,
             day = day,
             payment = data.payments.firstOrNull { it.month == data.month && it.costId == id },
+            skipped = data.isSkipped(id),
         )
     }
     fun BusinessCost.toItem() = item(id, name, amount, inBrl, day)
@@ -203,8 +215,8 @@ private fun cascade(plan: BusinessPlan, data: BusinessMonthData, confirmed: Bool
         notesBrl = notesBrl,
         referenceRate = rate,
         rateMissing = plan.isForeign &&
-            ((rate <= 0 && (operational + elective).any { it.payment == null && (it.brlAmount ?: 0) > 0 }) ||
-                (!confirmed && plan.plannedRate <= 0 && plan.plannedIncome > 0 && plan.taxBasisPointsOfNotes > 0)),
+            ((rate <= 0 && (operational + elective).any { it.payment == null && !it.skipped && (it.brlAmount ?: 0) > 0 }) ||
+                (!confirmed && plan.plannedRate <= 0 && plan.plannedIncome > 0 && plan.taxBasisPointsOfNotes > 0 && !data.isSkipped(TAX_ID))),
         operational = operational,
         operationalTotal = operationalTotal,
         afterOperational = afterOperational,

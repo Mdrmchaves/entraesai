@@ -36,8 +36,8 @@ ViewModel + StateFlow · Navigation Compose · kotlinx.serialization · JDK 21 t
 - **Actuals for the open month, plan for the future.** Each closed month keeps a snapshot of its own plan.
 - **Installments use absolute dates** (first month + total count) instead of a relative "months left" counter.
 - **Configurable closing day.** A budget "month" follows the card statement period (e.g. Oct 2 – Nov 1).
-- **Versioned backup** (v4; v1 to v3 still accepted). Import is an upsert by UUID, and the seed uses
-  deterministic UUIDs, so restoring a backup never duplicates items. v4 also carries the business account.
+- **Versioned backup** (v5; v1 to v4 still accepted). Import is an upsert by UUID, and the seed uses
+  deterministic UUIDs, so restoring a backup never duplicates items. v4 added the business account and v5 its skipped costs.
 - **Personal and business are separate flows.** The business numbers never feed the personal budget, and the
   business exchange rates are stored as integers (ten-thousandths), like every other amount.
 
@@ -62,7 +62,7 @@ node docs/prototipo/check.js docs/prototipo/index.html
 ```
 
 ## Status
-Personal-use MVP (v0.3.0). The four personal screens work on a physical device.
+Personal-use MVP (v0.4.0). The four personal screens work on a physical device.
 Out of scope: bank sync, statement import, investments, automatic currency conversion, more than one account currency
 at a time, a third currency for a cost, automatic transfers between the business account and the personal budget.
 

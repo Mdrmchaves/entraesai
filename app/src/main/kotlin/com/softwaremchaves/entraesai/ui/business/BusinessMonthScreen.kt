@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -370,23 +371,31 @@ private fun CostsCard(
                     CostRow(line, s, undoArmed = armedUndo == id) {
                         viewModel.clearFlash()
                         when {
-                            line.item.payment == null -> {
+                            line.item.payment == null && !line.item.skipped -> {
                                 armedUndo = null
                                 payOpen = if (payOpen == id) null else id
                             }
                             armedUndo != id -> armedUndo = id
+                            line.item.skipped -> {
+                                viewModel.setSkipped(line.item, false)
+                                armedUndo = null
+                            }
                             else -> {
                                 viewModel.undoPayment(id)
                                 armedUndo = null
                             }
                         }
                     }
-                    if (payOpen == id && line.item.payment == null) {
+                    if (payOpen == id && line.item.payment == null && !line.item.skipped) {
                         BusinessPayPanel(
                             line.item,
                             s,
                             onPay = { brlText, amountText, date ->
                                 if (viewModel.pay(line.item, brlText, amountText, date)) payOpen = null
+                            },
+                            // O dízimo não se dispensa: ele se desliga no Plano.
+                            onSkip = if (id == TITHE_ID) null else {
+                                { viewModel.setSkipped(line.item, true); payOpen = null }
                             },
                             onCancel = { payOpen = null; viewModel.clearFlash() },
                         )
@@ -408,8 +417,11 @@ private fun CostRow(line: BusinessItemLine, s: BusinessMonthUiState, undoArmed: 
     val item = line.item
     val payment = item.payment
     val paid = payment != null
+    val done = paid || item.skipped
     val sub = when {
+        undoArmed && item.skipped -> "Toque de novo para voltar a cobrar este mês"
         undoArmed -> "Toque de novo para desfazer o pagamento"
+        item.skipped -> "dispensado este mês"
         payment != null -> "pago em ${dayMonth(payment.date)}" +
             (line.paidBrl?.let { brlPaid -> " · ${brl(brlPaid)}" + line.paidRate?.let { " a ${rateText(it)}" }.orEmpty() }.orEmpty())
         else -> {
@@ -422,7 +434,11 @@ private fun CostRow(line: BusinessItemLine, s: BusinessMonthUiState, undoArmed: 
             item.brlAmount?.let { "${brl(it)} · $note" } ?: note
         }
     }
-    val tickLabel = if (paid) "Desfazer pagamento de ${item.name}" else "Registrar pagamento de ${item.name}"
+    val tickLabel = when {
+        item.skipped -> "Voltar a cobrar ${item.name} este mês"
+        paid -> "Desfazer pagamento de ${item.name}"
+        else -> "Registrar pagamento de ${item.name}"
+    }
     Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(
             Modifier.size(40.dp, 44.dp).clip(RoundedCornerShape(12.dp))
@@ -431,19 +447,35 @@ private fun CostRow(line: BusinessItemLine, s: BusinessMonthUiState, undoArmed: 
         ) {
             Box(
                 Modifier.size(26.dp).clip(CircleShape)
-                    .then(if (paid) Modifier.background(c.accent) else Modifier.border(2.dp, c.seg2, CircleShape)),
+                    .then(
+                        when {
+                            paid -> Modifier.background(c.accent)
+                            item.skipped -> Modifier.background(c.seg2)
+                            else -> Modifier.border(2.dp, c.seg2, CircleShape)
+                        },
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 if (paid) Icon(AppIcons.Check, null, Modifier.size(16.dp), tint = c.onAccent)
+                if (item.skipped) Icon(AppIcons.Skip, null, Modifier.size(16.dp), tint = c.ink)
             }
         }
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
-            Text(item.name, color = if (paid) c.muted else c.ink)
+            Text(
+                item.name,
+                color = if (done) c.muted else c.ink,
+                textDecoration = if (item.skipped) TextDecoration.LineThrough else null,
+            )
             Text(sub, fontSize = 13.sp, color = if (undoArmed) c.bad else c.muted)
         }
         Spacer(Modifier.width(8.dp))
-        Money(money(item.effective, s.plan.currency), color = if (paid) c.muted else c.ink)
+        // Dispensado mostra o previsto riscado, como no PF; nas somas ele vale zero.
+        Money(
+            money(if (item.skipped) item.amount else item.effective, s.plan.currency),
+            color = if (done) c.muted else c.ink,
+            strike = item.skipped,
+        )
     }
 }
 
@@ -452,6 +484,7 @@ private fun BusinessPayPanel(
     item: BusinessItem,
     s: BusinessMonthUiState,
     onPay: (String, String, LocalDate) -> Unit,
+    onSkip: (() -> Unit)?,
     onCancel: () -> Unit,
 ) {
     val c = AppTheme.colors
@@ -502,6 +535,7 @@ private fun BusinessPayPanel(
             PrimaryButton("Confirmar", { onPay(brlValue, amount, date) }, Modifier.weight(1f), small = true)
             GhostButton("Cancelar", onCancel, Modifier.weight(1f), small = true)
         }
+        onSkip?.let { GhostButton("Dispensar este mês", it, Modifier.fillMaxWidth(), small = true) }
     }
 }
 

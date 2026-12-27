@@ -8,6 +8,7 @@ import com.softwaremchaves.entraesai.domain.BusinessCurrency
 import com.softwaremchaves.entraesai.domain.BusinessIncomeEntry
 import com.softwaremchaves.entraesai.domain.BusinessPayment
 import com.softwaremchaves.entraesai.domain.TAX_ID
+import com.softwaremchaves.entraesai.domain.TITHE_ID
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlin.test.assertEquals
@@ -204,5 +205,50 @@ class BusinessRepositoryTest {
         assertEquals(listOf(oct, nov, dec), books.months.map { it.month })
         assertEquals(listOf(0L, 111_100L, 222_200L), books.months.map { it.plan.grossProLabore })
         assertEquals(listOf(entry), books.month(oct)!!.data.incomeEntries)
+    }
+
+    @Test
+    fun dispensarEPagarSeExcluemERemoverOCustoLimpaADispensa() = runBlocking<Unit> {
+        val repo = BusinessRepository(newDatabase())
+        repo.setEnabled(true, oct15)
+        repo.updatePlan(oct) { it.copy(electiveCosts = listOf(BusinessCost("c1", "Curso", 10_000, inBrl = false))) }
+        val payment = BusinessPayment(oct, "c1", 10_000, null, oct15)
+
+        repo.pay(payment)
+        repo.setCostSkipped(oct, "c1", true)
+        assertTrue(repo.current().open.data.payments.isEmpty())
+        assertTrue(repo.current().open.data.isSkipped("c1"))
+
+        repo.pay(payment)
+        assertTrue(repo.current().open.data.skips.isEmpty())
+
+        repo.setCostSkipped(oct, "c1", true)
+        repo.setCostSkipped(oct, "c1", false)
+        assertFalse(repo.current().open.data.isSkipped("c1"))
+        assertFailsWith<NotEditableException> { repo.setCostSkipped(oct, TITHE_ID, true) }
+        assertFailsWith<NotEditableException> { repo.setCostSkipped(nov, "c1", true) }
+
+        repo.setCostSkipped(oct, "c1", true)
+        repo.updatePlan(oct) { it.copy(electiveCosts = emptyList()) }
+        assertTrue(repo.current().open.data.skips.isEmpty())
+    }
+
+    @Test
+    fun backupLevaAsDispensasEPagamentoVence() = runBlocking<Unit> {
+        val oldDb = newDatabase()
+        val old = BusinessRepository(oldDb)
+        BudgetRepository(oldDb).start(oct15)
+        old.setEnabled(true, oct15)
+        old.setCostSkipped(oct, "c1", true)
+        old.setCostSkipped(oct, "c2", true)
+        val json = BudgetRepository(oldDb).exportBackup()
+
+        val freshDb = newDatabase()
+        val fresh = BusinessRepository(freshDb)
+        BudgetRepository(freshDb).start(oct15)
+        fresh.setEnabled(true, oct15)
+        fresh.pay(BusinessPayment(oct, "c2", 10_000, null, oct15))
+        BudgetRepository(freshDb).importBackup(json)
+        assertEquals(listOf("c1"), fresh.current().open.data.skips.map { it.costId })
     }
 }

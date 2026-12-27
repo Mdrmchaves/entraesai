@@ -5,6 +5,7 @@ import com.softwaremchaves.entraesai.domain.BusinessCurrency
 import com.softwaremchaves.entraesai.domain.BusinessIncomeEntry
 import com.softwaremchaves.entraesai.domain.BusinessPayment
 import com.softwaremchaves.entraesai.domain.BusinessPlan
+import com.softwaremchaves.entraesai.domain.BusinessSkip
 import com.softwaremchaves.entraesai.domain.BusinessWithdrawal
 import java.time.Instant
 import java.time.LocalDate
@@ -22,6 +23,8 @@ data class BusinessBackupDto(
     val incomeEntries: List<BusinessIncomeEntryDto> = emptyList(),
     val withdrawals: List<BusinessWithdrawalDto> = emptyList(),
     val payments: List<BusinessPaymentDto> = emptyList(),
+    /** Desde a versão 5. */
+    val skips: List<BusinessSkipDto> = emptyList(),
     val monthStatuses: List<MonthStatusDto> = emptyList(),
     val closedMonths: List<BusinessClosedMonthDto> = emptyList(),
 )
@@ -49,6 +52,7 @@ data class BusinessPlanDto(
     val brlAmount: Long? = null,
     val date: String,
 )
+@Serializable data class BusinessSkipDto(val month: String, val costId: String)
 @Serializable data class BusinessClosedMonthDto(val month: String, val plan: BusinessPlanDto, val closedAt: String)
 
 // ---- Domínio ↔ DTO ----
@@ -72,6 +76,8 @@ fun BusinessWithdrawal.toDto() = BusinessWithdrawalDto(id, name, amount, brlAmou
 fun BusinessWithdrawalDto.toDomain() = BusinessWithdrawal(id, name, amount, brlAmount, LocalDate.parse(date))
 fun BusinessPayment.toDto() = BusinessPaymentDto(month.toString(), costId, amount, brlAmount, date.toString())
 fun BusinessPaymentDto.toDomain() = BusinessPayment(YearMonth.parse(month), costId, amount, brlAmount, LocalDate.parse(date))
+fun BusinessSkip.toDto() = BusinessSkipDto(month.toString(), costId)
+fun BusinessSkipDto.toDomain() = BusinessSkip(YearMonth.parse(month), costId)
 
 fun encodeBusinessPlan(plan: BusinessPlan): String = backupJson.encodeToString(BusinessPlanDto.serializer(), plan.toDto())
 fun decodeBusinessPlan(json: String): BusinessPlan = backupJson.decodeFromString(BusinessPlanDto.serializer(), json).toDomain()
@@ -83,6 +89,7 @@ fun BusinessBackupDto.validate() {
     incomeEntries.forEach { it.toDomain() }
     withdrawals.forEach { it.toDomain() }
     payments.forEach { it.toDomain() }
+    skips.forEach { it.toDomain() }
     monthStatuses.forEach { YearMonth.parse(it.month) }
     closedMonths.forEach { YearMonth.parse(it.month); it.plan.toDomain(); Instant.parse(it.closedAt) }
 }

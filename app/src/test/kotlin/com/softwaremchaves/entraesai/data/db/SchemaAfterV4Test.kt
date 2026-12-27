@@ -10,8 +10,8 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
-/** A v5 só acrescenta as tabelas da PJ: nenhuma tabela da v4 (a do sync, já instalada nos celulares) pode mudar. */
-class SchemaV4ToV5Test {
+/** As versões depois da 4 só acrescentam tabelas da PJ. A v5 só acrescenta as tabelas da PJ: nenhuma tabela da v4 (a do sync, já instalada nos celulares) pode mudar. */
+class SchemaAfterV4Test {
     private fun entities(version: Int): Map<String, JsonObject> =
         Json.parseToJsonElement(File("schemas/com.softwaremchaves.entraesai.data.db.AppDatabase/$version.json").readText())
             .jsonObject["database"]!!.jsonObject["entities"]!!.jsonArray.map { it.jsonObject }
@@ -30,5 +30,13 @@ class SchemaV4ToV5Test {
             ),
             v5.keys - v4.keys,
         )
+    }
+
+    @Test
+    fun `v6 so acrescenta as dispensas da PJ`() {
+        val v5 = entities(5)
+        val v6 = entities(6)
+        assertEquals(v5, v6.filterKeys { it in v5 })
+        assertEquals(setOf("business_skip"), v6.keys - v5.keys)
     }
 }

@@ -10,6 +10,7 @@ import com.softwaremchaves.entraesai.domain.BusinessCurrency
 import com.softwaremchaves.entraesai.domain.BusinessIncomeEntry
 import com.softwaremchaves.entraesai.domain.BusinessPayment
 import com.softwaremchaves.entraesai.domain.BusinessPlan
+import com.softwaremchaves.entraesai.domain.BusinessSkip
 import com.softwaremchaves.entraesai.domain.BusinessWithdrawal
 import com.softwaremchaves.entraesai.domain.TAX_ID
 import java.time.LocalDate
@@ -39,7 +40,7 @@ class BackupFormatTest {
     fun `ida e volta preserva tudo`() {
         val text = encodeBackup(file)
         assertEquals(file, decodeBackup(text))
-        assertTrue("\"schemaVersion\": 4" in text)
+        assertTrue("\"schemaVersion\": 5" in text)
         assertTrue("\"amount\": 900000" in text) // centavos inteiros, nunca decimal
     }
 
@@ -117,6 +118,7 @@ class BackupFormatTest {
         incomeEntries = listOf(BusinessIncomeEntry("e1", "Contrato", 500_000, 60_000, LocalDate.of(2026, 10, 5)).toDto()),
         withdrawals = listOf(BusinessWithdrawal("w1", "Lucros", 100_000, 600_000, LocalDate.of(2026, 10, 10)).toDto()),
         payments = listOf(BusinessPayment(YearMonth.of(2026, 10), TAX_ID, 5_000, 30_000, LocalDate.of(2026, 11, 20)).toDto()),
+        skips = listOf(BusinessSkip(YearMonth.of(2026, 10), "c2").toDto()),
         monthStatuses = listOf(MonthStatusDto("2026-10", true)),
         closedMonths = listOf(BusinessClosedMonthDto("2026-09", businessPlan.toDto(), "2026-10-01T03:00:00Z")),
     )
@@ -138,12 +140,20 @@ class BackupFormatTest {
     }
 
     @Test
+    fun `backup v4 com pj sem dispensas continua sendo aceito`() {
+        val v4 = encodeBackup(file.copy(schemaVersion = 4, business = business.copy(skips = emptyList()))).replace(Regex(""""skips": \[\s*],\s*"""), "")
+        assertTrue("\"skips\"" !in v4)
+        assertEquals(emptyList(), decodeBackup(v4).business!!.skips)
+    }
+
+    @Test
     fun `dado invalido da pj e recusado`() {
         fun assertRefused(bad: BusinessBackupDto) {
             assertFailsWith<BackupFormatException> { decodeBackup(encodeBackup(file.copy(business = bad))) }
         }
         assertRefused(business.copy(plan = business.plan.copy(currency = "XYZ")))
         assertRefused(business.copy(withdrawals = listOf(business.withdrawals[0].copy(date = "10/10/2026"))))
+        assertRefused(business.copy(skips = listOf(BusinessSkipDto("2026-13", "c2"))))
         assertRefused(business.copy(payments = listOf(business.payments[0].copy(month = "2026-13"))))
     }
 

@@ -15,8 +15,8 @@ android {
         applicationId = "com.softwaremchaves.entraesai"
         minSdk = 26
         targetSdk = 37
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.4.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Servidor de sync padrão (igual em debug e release); o app não conhece outro endereço sem convite ou código.
         buildConfigField("String", "SYNC_SERVER_URL", "\"https://entraesai-sync.sellernotification.workers.dev\"")

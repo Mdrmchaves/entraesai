@@ -7,7 +7,7 @@ import com.softwaremchaves.entraesai.domain.BusinessCurrency
 import java.time.LocalDate
 import java.time.YearMonth
 
-// Tabelas da PJ (versão 5 do banco). Mesmas convenções das tabelas do PF: centavos (Long) e datas em texto ISO.
+// Tabelas da PJ (versão 5 do banco; business_skip, da 6). Mesmas convenções das tabelas do PF: centavos (Long) e datas em texto ISO.
 
 /** Uma linha só (id = 1): liga/desliga, mês aberto, caixa inicial e os valores do plano atual. */
 @Entity(tableName = "business_settings")
@@ -61,6 +61,13 @@ data class BusinessPaymentEntity(
     val amount: Long,
     val brlAmount: Long?,
     val date: LocalDate,
+)
+
+/** Custo dispensado no mês. Exclusivo com o pagamento do mesmo (mês, custo). */
+@Entity(tableName = "business_skip", primaryKeys = ["month", "costId"])
+data class BusinessSkipEntity(
+    val month: YearMonth,
+    val costId: String,
 )
 
 @Entity(tableName = "business_month_status")

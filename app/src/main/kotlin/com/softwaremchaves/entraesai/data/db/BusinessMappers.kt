@@ -4,6 +4,7 @@ import com.softwaremchaves.entraesai.domain.BusinessCost
 import com.softwaremchaves.entraesai.domain.BusinessIncomeEntry
 import com.softwaremchaves.entraesai.domain.BusinessPayment
 import com.softwaremchaves.entraesai.domain.BusinessPlan
+import com.softwaremchaves.entraesai.domain.BusinessSkip
 import com.softwaremchaves.entraesai.domain.BusinessWithdrawal
 
 // Tabela ↔ domínio da PJ. A posição dos custos vem da ordem da lista.
@@ -44,4 +45,6 @@ fun BusinessIncomeEntry.toEntity() = BusinessIncomeEntryEntity(id, name, amount,
 fun BusinessWithdrawalEntity.toDomain() = BusinessWithdrawal(id, name, amount, brlAmount, date)
 fun BusinessWithdrawal.toEntity() = BusinessWithdrawalEntity(id, name, amount, brlAmount, date)
 fun BusinessPaymentEntity.toDomain() = BusinessPayment(month, costId, amount, brlAmount, date)
+fun BusinessSkipEntity.toDomain() = BusinessSkip(month, costId)
+fun BusinessSkip.toEntity() = BusinessSkipEntity(month, costId)
 fun BusinessPayment.toEntity() = BusinessPaymentEntity(month, costId, amount, brlAmount, date)

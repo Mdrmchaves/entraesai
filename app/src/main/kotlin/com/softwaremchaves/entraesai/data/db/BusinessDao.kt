@@ -25,11 +25,13 @@ interface BusinessDao {
     @Query("SELECT * FROM business_income_entry ORDER BY date, id") fun observeIncomeEntries(): Flow<List<BusinessIncomeEntryEntity>>
     @Query("SELECT * FROM business_withdrawal ORDER BY date, id") fun observeWithdrawals(): Flow<List<BusinessWithdrawalEntity>>
     @Query("SELECT * FROM business_payment ORDER BY month, costId") fun observePayments(): Flow<List<BusinessPaymentEntity>>
+    @Query("SELECT * FROM business_skip ORDER BY month, costId") fun observeSkips(): Flow<List<BusinessSkipEntity>>
     @Query("SELECT * FROM business_month_status ORDER BY month") fun observeMonthStatuses(): Flow<List<BusinessMonthStatusEntity>>
 
     @Query("SELECT * FROM business_income_entry ORDER BY date, id") suspend fun allIncomeEntries(): List<BusinessIncomeEntryEntity>
     @Query("SELECT * FROM business_withdrawal ORDER BY date, id") suspend fun allWithdrawals(): List<BusinessWithdrawalEntity>
     @Query("SELECT * FROM business_payment ORDER BY month, costId") suspend fun allPayments(): List<BusinessPaymentEntity>
+    @Query("SELECT * FROM business_skip ORDER BY month, costId") suspend fun allSkips(): List<BusinessSkipEntity>
     @Query("SELECT * FROM business_month_status ORDER BY month") suspend fun allMonthStatuses(): List<BusinessMonthStatusEntity>
 
     /** Quantos lançamentos (entradas, retiradas e pagamentos) o mês tem. */
@@ -43,11 +45,21 @@ interface BusinessDao {
     @Upsert suspend fun upsertIncomeEntries(items: List<BusinessIncomeEntryEntity>)
     @Upsert suspend fun upsertWithdrawals(items: List<BusinessWithdrawalEntity>)
     @Upsert suspend fun upsertPayments(items: List<BusinessPaymentEntity>)
+    @Upsert suspend fun upsertSkips(items: List<BusinessSkipEntity>)
     @Upsert suspend fun upsertMonthStatuses(items: List<BusinessMonthStatusEntity>)
     @Query("DELETE FROM business_income_entry WHERE id = :id") suspend fun deleteIncomeEntry(id: String)
     @Query("DELETE FROM business_withdrawal WHERE id = :id") suspend fun deleteWithdrawal(id: String)
     @Query("DELETE FROM business_payment WHERE month = :month AND costId = :costId")
     suspend fun deletePayment(month: YearMonth, costId: String)
+    @Query("DELETE FROM business_skip WHERE month = :month AND costId = :costId")
+    suspend fun deleteSkip(month: YearMonth, costId: String)
+
+    /** Pago vence a dispensa do mesmo (mês, custo). */
+    @Query(
+        "DELETE FROM business_skip WHERE EXISTS (SELECT 1 FROM business_payment p " +
+            "WHERE p.month = business_skip.month AND p.costId = business_skip.costId)",
+    )
+    suspend fun deletePaidSkips()
 
     // ---- Meses fechados ----
     @Query("SELECT * FROM business_closed_month ORDER BY month") fun observeClosedMonths(): Flow<List<BusinessClosedMonthEntity>>

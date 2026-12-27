@@ -25,8 +25,10 @@ import com.softwaremchaves.entraesai.domain.BusinessMonth
 import com.softwaremchaves.entraesai.domain.BusinessMonthData
 import com.softwaremchaves.entraesai.domain.BusinessPayment
 import com.softwaremchaves.entraesai.domain.BusinessPlan
+import com.softwaremchaves.entraesai.domain.BusinessSkip
 import com.softwaremchaves.entraesai.domain.BusinessWithdrawal
 import com.softwaremchaves.entraesai.domain.MonthPeriod
+import com.softwaremchaves.entraesai.domain.TITHE_ID
 import com.softwaremchaves.entraesai.domain.referenceRate
 import com.softwaremchaves.entraesai.domain.rollover
 import com.softwaremchaves.entraesai.domain.withCurrency
@@ -69,19 +71,22 @@ class BusinessRepository(private val db: AppDatabase) {
         dao.observeIncomeEntries(),
         dao.observeWithdrawals(),
         dao.observePayments(),
+        dao.observeSkips(),
         dao.observeMonthStatuses(),
-    ) { income, withdrawals, payments, statuses ->
+    ) { income, withdrawals, payments, skips, statuses ->
         val incomeByMonth = income.map { it.toDomain() }.groupBy { YearMonth.from(it.date) }
         val withdrawalsByMonth = withdrawals.map { it.toDomain() }.groupBy { YearMonth.from(it.date) }
         val paymentsByMonth = payments.map { it.toDomain() }.groupBy { it.month }
+        val skipsByMonth = skips.map { it.toDomain() }.groupBy { it.month }
         val complete = statuses.associate { it.month to it.incomeComplete }
-        (incomeByMonth.keys + withdrawalsByMonth.keys + paymentsByMonth.keys + complete.keys).map { month ->
+        (incomeByMonth.keys + withdrawalsByMonth.keys + paymentsByMonth.keys + skipsByMonth.keys + complete.keys).map { month ->
             BusinessMonthData(
                 month = month,
                 incomeEntries = incomeByMonth[month].orEmpty(),
                 incomeComplete = complete[month] ?: false,
                 withdrawals = withdrawalsByMonth[month].orEmpty(),
                 payments = paymentsByMonth[month].orEmpty(),
+                skips = skipsByMonth[month].orEmpty(),
             )
         }
     }
@@ -198,7 +203,7 @@ class BusinessRepository(private val db: AppDatabase) {
 
     suspend fun deleteWithdrawal(id: String) = dao.deleteWithdrawal(id)
 
-    /** Aceita datas até o fim do 2º mês seguinte: o imposto vence depois do mês a que se refere. */
+    /** Aceita datas até o fim do 2º mês seguinte: o imposto vence depois do mês a que se refere. Apaga a dispensa, se houver. */
     suspend fun pay(payment: BusinessPayment) = db.withTransaction<Unit> {
         requireEditable(payment.month)
         val first = payment.month.atDay(1)
@@ -207,9 +212,22 @@ class BusinessRepository(private val db: AppDatabase) {
             throw NotEditableException("A data precisa estar entre ${first.dayAndMonth()} e ${last.dayAndMonth()}.")
         }
         dao.upsertPayments(listOf(payment.toEntity()))
+        dao.deleteSkip(payment.month, payment.costId)
     }
 
     suspend fun undoPayment(month: YearMonth, costId: String) = dao.deletePayment(month, costId)
+
+    /** Dispensa (ou volta a cobrar) um custo só em [month]. Dispensar apaga o pagamento do mês, se houver. */
+    suspend fun setCostSkipped(month: YearMonth, costId: String, skipped: Boolean) = db.withTransaction<Unit> {
+        requireEditable(month)
+        if (costId == TITHE_ID) throw NotEditableException("O dízimo não se dispensa: desligue no Plano.")
+        if (skipped) {
+            dao.deletePayment(month, costId)
+            dao.upsertSkips(listOf(BusinessSkip(month, costId).toEntity()))
+        } else {
+            dao.deleteSkip(month, costId)
+        }
+    }
 
     /**
      * Mês aberto: altera o plano atual, que vale também para os próximos. Mês fechado: altera só o
@@ -226,11 +244,14 @@ class BusinessRepository(private val db: AppDatabase) {
         } else {
             replacePlan(settings, after)
         }
-        // Custo removido não pode deixar pagamento órfão no mês editado; os outros meses não mudam.
+        // Custo removido não pode deixar pagamento nem dispensa órfãos no mês editado; os outros meses não mudam.
         val kept = (after.operationalCosts + after.electiveCosts).map { it.id }
         (before.operationalCosts + before.electiveCosts)
             .filter { it.id !in kept }
-            .forEach { dao.deletePayment(month, it.id) }
+            .forEach {
+                dao.deletePayment(month, it.id)
+                dao.deleteSkip(month, it.id)
+            }
     }
 
     /** Troca a moeda principal (só com o mês aberto sem lançamentos) e zera o caixa inicial. */
@@ -283,6 +304,7 @@ internal suspend fun exportBusiness(dao: BusinessDao): BusinessBackupDto? {
         incomeEntries = dao.allIncomeEntries().map { it.toDomain().toDto() },
         withdrawals = dao.allWithdrawals().map { it.toDomain().toDto() },
         payments = dao.allPayments().map { it.toDomain().toDto() },
+        skips = dao.allSkips().map { it.toDomain().toDto() },
         monthStatuses = dao.allMonthStatuses().map { MonthStatusDto(it.month.toString(), it.incomeComplete) },
         closedMonths = dao.closedMonths().map {
             BusinessClosedMonthDto(
@@ -330,6 +352,8 @@ internal suspend fun importBusiness(dao: BusinessDao, backup: BusinessBackupDto)
     dao.upsertIncomeEntries(backup.incomeEntries.map { it.toDomain().toEntity() })
     dao.upsertWithdrawals(backup.withdrawals.map { it.toDomain().toEntity() })
     dao.upsertPayments(backup.payments.map { it.toDomain().toEntity() })
+    dao.upsertSkips(backup.skips.map { it.toDomain().toEntity() })
+    dao.deletePaidSkips()
     dao.upsertMonthStatuses(backup.monthStatuses.map { BusinessMonthStatusEntity(YearMonth.parse(it.month), it.incomeComplete) })
     dao.upsertClosedMonths(
         backup.closedMonths

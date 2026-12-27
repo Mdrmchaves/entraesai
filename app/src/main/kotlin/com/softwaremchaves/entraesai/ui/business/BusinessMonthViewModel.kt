@@ -23,6 +23,7 @@ import com.softwaremchaves.entraesai.domain.parseMoney
 import com.softwaremchaves.entraesai.domain.parseRate
 import com.softwaremchaves.entraesai.domain.suggestedTaxBasisPoints
 import com.softwaremchaves.entraesai.ui.money
+import com.softwaremchaves.entraesai.ui.monthTitle
 import com.softwaremchaves.entraesai.ui.plainNumber
 import java.time.LocalDate
 import java.time.YearMonth
@@ -33,6 +34,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -211,6 +213,23 @@ class BusinessMonthViewModel(
     fun undoPayment(costId: String) {
         val month = state.value?.month ?: return
         launchSafely(targetOf(costId)) { repository.undoPayment(month, costId) }
+    }
+
+    /** Dispensa o custo só neste mês (vale zero) ou volta a cobrar. */
+    fun setSkipped(item: BusinessItem, skipped: Boolean) {
+        val month = state.value?.month ?: return
+        val target = targetOf(item.id)
+        launchSafely(target) {
+            repository.setCostSkipped(month, item.id, skipped)
+            // Relê o que foi salvo: o dízimo também muda quando um operacional é dispensado.
+            val m = repository.books.first()?.month(month) ?: return@launchSafely
+            val available = money(calculateBusinessMonth(m).available, m.plan.currency)
+            _flash.value = BusinessMonthFlash(
+                target,
+                if (skipped) "${item.name}: dispensado em ${monthTitle(month)}. Disponível do mês agora: $available."
+                else "${item.name}: volta a contar em ${monthTitle(month)}. Disponível do mês agora: $available.",
+            )
+        }
     }
 
     fun deleteWithdrawal(id: String) =

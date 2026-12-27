@@ -152,4 +152,18 @@ class MigrationTest {
             assertEquals(1, it.getInt(0))
         }
     }
+
+    @Test
+    fun v5ParaV6MantemPagamentosDaPjECriaTabelaDeDispensas() {
+        helper.createDatabase(name, 5).apply {
+            execSQL("INSERT INTO business_payment (month, costId, amount, brlAmount, date) VALUES ('2026-12', 'c1', 5000, 30000, '2026-12-10')")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(name, 6, true)
+        db.query("SELECT amount FROM business_payment WHERE costId = 'c1'").use {
+            assertTrue(it.moveToFirst())
+            assertEquals(5_000, it.getLong(0))
+        }
+        db.execSQL("INSERT INTO business_skip (month, costId) VALUES ('2026-12', 'c2')")
+    }
 }
