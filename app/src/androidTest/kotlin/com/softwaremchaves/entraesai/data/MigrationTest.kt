@@ -130,4 +130,19 @@ class MigrationTest {
         assertEquals(1, db.texts("SELECT deviceId FROM sync_state WHERE id = 1").size)
         assertEquals(db.texts("SELECT hlc FROM expense LIMIT 1"), db.texts("SELECT lastHlc FROM sync_state WHERE id = 1"))
     }
+
+    @Test
+    fun v4ParaV5CriaAPjSemMexerNoRestoEPedeTudoDeNovoAoServidor() {
+        helper.createDatabase(name, 4).apply {
+            execSQL("INSERT INTO expense VALUES ('x1', 'Mercado', 25000, '2026-12-20', 'v1', 'CARD', '001765300000000-000003-dev-a', NULL, 0, 0)")
+            execSQL("INSERT INTO sync_account VALUES (1, 'https://example.invalid', 'b', 'd', 'Celular', 'OWNER', 't', 'k', 321, 9, NULL)")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(name, 5, true)
+        assertEquals(listOf(25_000L), db.longs("SELECT amount FROM expense"))
+        assertEquals(listOf(0L), db.longs("SELECT lastSeq FROM sync_account"))
+        assertEquals(listOf("b"), db.texts("SELECT budgetId FROM sync_account"))
+        assertEquals(listOf(0L), db.longs("SELECT COUNT(*) FROM business_state"))
+        assertEquals(listOf(0L), db.longs("SELECT COUNT(*) FROM business_plan_settings"))
+    }
 }

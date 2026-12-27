@@ -11,7 +11,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 import kotlinx.serialization.Serializable
 
-// Parte da PJ no backup (desde a versão 4). BusinessPlanDto é também o formato do snapshot de mês fechado.
+// Parte da PJ no backup (desde a versão 4).
 
 @Serializable
 data class BusinessBackupDto(
@@ -72,9 +72,6 @@ fun BusinessWithdrawal.toDto() = BusinessWithdrawalDto(id, name, amount, brlAmou
 fun BusinessWithdrawalDto.toDomain() = BusinessWithdrawal(id, name, amount, brlAmount, LocalDate.parse(date))
 fun BusinessPayment.toDto() = BusinessPaymentDto(month.toString(), costId, amount, brlAmount, date.toString())
 fun BusinessPaymentDto.toDomain() = BusinessPayment(YearMonth.parse(month), costId, amount, brlAmount, LocalDate.parse(date))
-
-fun encodeBusinessPlan(plan: BusinessPlan): String = backupJson.encodeToString(BusinessPlanDto.serializer(), plan.toDto())
-fun decodeBusinessPlan(json: String): BusinessPlan = backupJson.decodeFromString(BusinessPlanDto.serializer(), json).toDomain()
 
 /** Converte tudo uma vez para recusar dado inválido antes de importar. Lança RuntimeException. */
 fun BusinessBackupDto.validate() {

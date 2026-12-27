@@ -38,6 +38,7 @@ import com.softwaremchaves.entraesai.ui.components.Segmented
 import com.softwaremchaves.entraesai.ui.label
 import com.softwaremchaves.entraesai.ui.money
 import com.softwaremchaves.entraesai.ui.monthTitle
+import com.softwaremchaves.entraesai.ui.plan.AddFixedDialog
 import com.softwaremchaves.entraesai.ui.plan.BackupCard
 import com.softwaremchaves.entraesai.ui.plan.BackupViewModel
 import com.softwaremchaves.entraesai.ui.plan.ItemBlock
@@ -55,12 +56,18 @@ fun BusinessPlanScreen(
     viewModel: BusinessPlanViewModel,
     backup: BackupViewModel,
     profiles: @Composable () -> Unit,
+    /** Compartilhamento e propostas, os mesmos do Plano do PF. */
+    sharing: @Composable () -> Unit,
     contentPadding: PaddingValues,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
     val notice by viewModel.notice.collectAsStateWithLifecycle()
+    val isMember by viewModel.isMember.collectAsStateWithLifecycle()
+    val proposalSent by viewModel.proposalSent.collectAsStateWithLifecycle()
     val s = state ?: return
+    // Membro: o custo novo pede nome, valor e moeda, porque só existe como proposta. O valor é "eletivo?".
+    var adding by remember { mutableStateOf<Boolean?>(null) }
     // Um único "armado para remover" na tela inteira, como no Plano do PF.
     var armed by remember { mutableStateOf<String?>(null) }
     fun armedRemove(id: String, remove: () -> Unit) {
@@ -68,6 +75,8 @@ fun BusinessPlanScreen(
     }
 
     LazyColumn(contentPadding = contentPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { sharing() }
+        if (proposalSent) item { Message("Proposta enviada ao dono. Vale depois que ele aprovar.") }
         val content = s.content
         if (content == null) {
             item { Message("A PJ não tem dados em ${monthTitle(s.month)}.", error = false) }
@@ -167,13 +176,35 @@ fun BusinessPlanScreen(
                                 armedRemove(cost.id) { viewModel.removeCost(elective, cost.id) }
                             }
                         }
-                        GhostButton("Adicionar custo", { viewModel.addCost(elective) }, Modifier.padding(top = 12.dp), small = true)
+                        GhostButton("Adicionar custo", { if (isMember) adding = elective else viewModel.addCost(elective) }, Modifier.padding(top = 12.dp), small = true)
                     }
                 }
             }
         }
         item { profiles() }
         item { BackupCard(backup) }
+    }
+
+    adding?.let { elective ->
+        val currency = s.content?.plan?.currency ?: return@let
+        var inBrl by remember { mutableStateOf(true) }
+        AddFixedDialog(
+            title = if (elective) "Novo custo eletivo" else "Novo custo operacional",
+            onDismiss = { adding = null },
+            onConfirm = { name, amount ->
+                viewModel.addCost(elective, name, amount, inBrl)
+                adding = null
+            },
+        ) {
+            if (currency != BusinessCurrency.BRL) {
+                Segmented(
+                    listOf(true to "Real (R\$)", false to "${currency.label.replaceFirstChar { it.uppercase() }} (${currency.symbol})"),
+                    inBrl,
+                    { inBrl = it },
+                    Modifier.padding(top = 12.dp),
+                )
+            }
+        }
     }
 }
 

@@ -4,6 +4,13 @@ import com.softwaremchaves.entraesai.data.db.AllocationMarkEntity
 import com.softwaremchaves.entraesai.data.db.BankFixedCostEntity
 import com.softwaremchaves.entraesai.data.db.BillPaymentEntity
 import com.softwaremchaves.entraesai.data.db.BillSkipEntity
+import com.softwaremchaves.entraesai.data.db.BusinessPlanSettingsEntity
+import com.softwaremchaves.entraesai.data.db.BusinessCostEntity
+import com.softwaremchaves.entraesai.data.db.BusinessClosedMonthEntity
+import com.softwaremchaves.entraesai.data.db.BusinessIncomeEntryEntity
+import com.softwaremchaves.entraesai.data.db.BusinessWithdrawalEntity
+import com.softwaremchaves.entraesai.data.db.BusinessPaymentEntity
+import com.softwaremchaves.entraesai.data.db.BusinessMonthStatusEntity
 import com.softwaremchaves.entraesai.data.db.CardFixedCostEntity
 import com.softwaremchaves.entraesai.data.db.ClosedMonthEntity
 import com.softwaremchaves.entraesai.data.db.ConflictNoticeEntity
@@ -17,6 +24,7 @@ import com.softwaremchaves.entraesai.data.db.SyncMeta
 import com.softwaremchaves.entraesai.data.db.SyncedRow
 import com.softwaremchaves.entraesai.data.db.VariableCategoryEntity
 import com.softwaremchaves.entraesai.domain.AllocationKind
+import com.softwaremchaves.entraesai.domain.BusinessCurrency
 import com.softwaremchaves.entraesai.domain.PaymentMethod
 import com.softwaremchaves.entraesai.domain.sync.Hlc
 import com.softwaremchaves.entraesai.domain.sync.ProposalStatus
@@ -57,10 +65,19 @@ class SyncCodecTest {
             BillSkipEntity(oct, "b2", sync),
             AllocationMarkEntity(oct, AllocationKind.OFFERING, sync),
             MonthStatusEntity(oct, true, sync),
+            BusinessPlanSettingsEntity("current", 70_000, BusinessCurrency.USD, 500_000, 60_500, 400, 200_000, 1_100, true, sync),
+            BusinessCostEntity("current", "k1", "Internet", 12_100, true, 5, false, 0, sync),
+            BusinessCostEntity("2026-10", "k2", "Curso", 3_000, false, null, true, 1, sync),
+            BusinessClosedMonthEntity(oct, 1_700_000_000_000, sync),
+            BusinessIncomeEntryEntity("bi", "Contrato", 500_000, 60_500, day, sync),
+            BusinessWithdrawalEntity("bw", "Lucros", 100_000, 605_000, day, sync),
+            BusinessPaymentEntity(oct, "tax", 5_000, 30_250, day, sync),
+            BusinessPaymentEntity(oct, "k2", 3_000, null, day, sync),
+            BusinessMonthStatusEntity(oct, true, sync),
             ProposalEntity("proposal/plan/current/bank/b1/dev-b", "plan/current/bank/b1", "dev-b", "Celular da Ana", base, false, "{\"x\":1}", ProposalStatus.PENDING, sync),
             ConflictNoticeEntity("conflict/expense/l1/${base.encode()}", "expense/l1", RecordKind.DATA, hlc, false, "{\"a\":1}", base, true, null, false, sync),
         )
-        return list.map { it to SyncStoreAccess.record(it) }
+        return list.map { it to RowAccess.recordOf(it) }
     }
 
     @Test
@@ -134,7 +151,8 @@ class SyncCodecTest {
 
     @Test
     fun `chave desconhecida ou malformada e ignorada`() {
-        for (key in listOf("futuro/abc", "plan/current/coisa/x", "plan/2026-13/closed", "month_status/xx", "allocation_mark/2026-10/NADA", "plan/ontem/bank/x", "expense/")) {
+        for (key in listOf("futuro/abc", "plan/current/coisa/x", "plan/2026-13/closed", "month_status/xx", "allocation_mark/2026-10/NADA", "plan/ontem/bank/x", "expense/",
+            "business/", "business/plan/current/bank/x", "business/plan/2026-13/closed", "business/plan/ontem/cost/x", "business/income/", "business/payment/2026-10")) {
             assertNull(SyncCodec.parseKey(key), key)
             val record = SyncRecord.created(key, RecordKind.DATA, hlc, "{}")
             assertNull(SyncCodec.toEntity(record, null, 0), key)
@@ -164,6 +182,9 @@ class SyncCodecTest {
                 "plan/2026-10/category/v1", "installment/current/p1", "installment/2026-10/p3", "plan/2026-10/closed",
                 "income/e1", "expense/l1", "bill_payment/2026-10/b1", "bill_skip/2026-10/b2",
                 "allocation_mark/2026-10/OFFERING", "month_status/2026-10",
+                "business/plan/current/settings", "business/plan/current/cost/k1", "business/plan/2026-10/cost/k2", "business/plan/2026-10/closed",
+                "business/income/bi", "business/withdrawal/bw", "business/payment/2026-10/tax", "business/payment/2026-10/k2",
+                "business/month_status/2026-10",
                 "proposal/plan/current/bank/b1/dev-b", "conflict/expense/l1/${base.encode()}",
             ),
             keys,
@@ -171,29 +192,12 @@ class SyncCodecTest {
         assertEquals(RecordKind.PLAN, rows(live)[0].second.kind)
         assertEquals(RecordKind.INSTALLMENT, rows(live)[5].second.kind)
         assertEquals(RecordKind.DATA, rows(live)[9].second.kind)
-        assertEquals(RecordKind.PROPOSAL, rows(live)[14].second.kind)
+        // O plano da PJ passa por proposta como o do PF; o resto dela é dado comum.
+        for ((_, record) in rows(live).filter { it.second.key.startsWith("business/") }) {
+            assertEquals(if (record.key.startsWith("business/plan/")) RecordKind.PLAN else RecordKind.DATA, record.kind, record.key)
+        }
+        assertEquals(RecordKind.PROPOSAL, rows(live).first { it.second.key.startsWith("proposal/") }.second.kind)
         // Toda chave gerada volta a ser interpretada.
         keys.forEach { assertNotNull(SyncCodec.parseKey(it), it) }
-    }
-}
-
-/** Escolhe a sobrecarga certa de SyncCodec.record pelo tipo da linha. */
-private object SyncStoreAccess {
-    fun record(row: SyncedRow<*>): SyncRecord = when (row) {
-        is PlanSettingsEntity -> SyncCodec.record(row)
-        is BankFixedCostEntity -> SyncCodec.record(row)
-        is CardFixedCostEntity -> SyncCodec.record(row)
-        is VariableCategoryEntity -> SyncCodec.record(row)
-        is InstallmentEntity -> SyncCodec.record(row)
-        is ClosedMonthEntity -> SyncCodec.record(row)
-        is IncomeEntryEntity -> SyncCodec.record(row)
-        is ExpenseEntity -> SyncCodec.record(row)
-        is BillPaymentEntity -> SyncCodec.record(row)
-        is BillSkipEntity -> SyncCodec.record(row)
-        is AllocationMarkEntity -> SyncCodec.record(row)
-        is MonthStatusEntity -> SyncCodec.record(row)
-        is ProposalEntity -> SyncCodec.record(row)
-        is ConflictNoticeEntity -> SyncCodec.record(row)
-        else -> error("tipo desconhecido")
     }
 }

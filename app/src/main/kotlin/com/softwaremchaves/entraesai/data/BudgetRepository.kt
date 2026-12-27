@@ -11,13 +11,10 @@ import com.softwaremchaves.entraesai.data.backup.toDomain
 import com.softwaremchaves.entraesai.data.backup.toDto
 import com.softwaremchaves.entraesai.data.db.AppDatabase
 import com.softwaremchaves.entraesai.data.db.AppStateEntity
-import com.softwaremchaves.entraesai.data.db.BankFixedCostEntity
-import com.softwaremchaves.entraesai.data.db.CardFixedCostEntity
-import com.softwaremchaves.entraesai.data.db.ConflictNoticeEntity
-import com.softwaremchaves.entraesai.data.db.ProposalEntity
-import com.softwaremchaves.entraesai.data.db.VariableCategoryEntity
 import com.softwaremchaves.entraesai.data.db.ClosedMonthEntity
+import com.softwaremchaves.entraesai.data.db.ConflictNoticeEntity
 import com.softwaremchaves.entraesai.data.db.MonthStatusEntity
+import com.softwaremchaves.entraesai.data.db.ProposalEntity
 import com.softwaremchaves.entraesai.data.db.SCOPE_CURRENT
 import com.softwaremchaves.entraesai.data.db.SyncMeta
 import com.softwaremchaves.entraesai.data.db.SyncedRow
@@ -30,37 +27,33 @@ import com.softwaremchaves.entraesai.data.db.toDomain
 import com.softwaremchaves.entraesai.data.db.toEntity
 import com.softwaremchaves.entraesai.data.db.variableCategoryEntities
 import com.softwaremchaves.entraesai.data.sync.RowAccess
-import com.softwaremchaves.entraesai.data.sync.SyncClock
+import com.softwaremchaves.entraesai.data.sync.RowKey
 import com.softwaremchaves.entraesai.data.sync.SyncCodec
-import com.softwaremchaves.entraesai.domain.sync.Conflict
-import com.softwaremchaves.entraesai.domain.sync.DeviceRole
-import com.softwaremchaves.entraesai.domain.sync.Proposal
-import com.softwaremchaves.entraesai.domain.sync.ProposalStatus
-import com.softwaremchaves.entraesai.domain.sync.SyncRecord
-import com.softwaremchaves.entraesai.domain.sync.approve
-import com.softwaremchaves.entraesai.domain.sync.canUndo
-import com.softwaremchaves.entraesai.domain.sync.proposeDelete
-import com.softwaremchaves.entraesai.domain.sync.proposeEdit
-import com.softwaremchaves.entraesai.domain.sync.reject
-import com.softwaremchaves.entraesai.domain.sync.undo
 import com.softwaremchaves.entraesai.domain.AllocationKind
 import com.softwaremchaves.entraesai.domain.AllocationMark
 import com.softwaremchaves.entraesai.domain.BillPayment
 import com.softwaremchaves.entraesai.domain.BillSkip
+import com.softwaremchaves.entraesai.domain.BusinessCurrency
 import com.softwaremchaves.entraesai.domain.Expense
 import com.softwaremchaves.entraesai.domain.IncomeEntry
 import com.softwaremchaves.entraesai.domain.Installment
+import com.softwaremchaves.entraesai.domain.MonthData
+import com.softwaremchaves.entraesai.domain.MonthPeriod
+import com.softwaremchaves.entraesai.domain.Plan
 import com.softwaremchaves.entraesai.domain.installmentAddMonths
 import com.softwaremchaves.entraesai.domain.installmentRemoveMonths
-import com.softwaremchaves.entraesai.domain.withInstallment
-import com.softwaremchaves.entraesai.domain.withoutInstallment
-import com.softwaremchaves.entraesai.domain.MonthData
-import com.softwaremchaves.entraesai.domain.Plan
-import com.softwaremchaves.entraesai.domain.MonthPeriod
 import com.softwaremchaves.entraesai.domain.periodEnd
 import com.softwaremchaves.entraesai.domain.periodOf
 import com.softwaremchaves.entraesai.domain.rollover
-import com.softwaremchaves.entraesai.domain.sync.Hlc
+import com.softwaremchaves.entraesai.domain.sync.DeviceRole
+import com.softwaremchaves.entraesai.domain.sync.ProposalStatus
+import com.softwaremchaves.entraesai.domain.sync.SyncRecord
+import com.softwaremchaves.entraesai.domain.sync.approve
+import com.softwaremchaves.entraesai.domain.sync.canUndo
+import com.softwaremchaves.entraesai.domain.sync.reject
+import com.softwaremchaves.entraesai.domain.sync.undo
+import com.softwaremchaves.entraesai.domain.withInstallment
+import com.softwaremchaves.entraesai.domain.withoutInstallment
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -68,9 +61,9 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
 /** Um mês pronto para os cálculos do :domain: plano do mês (snapshot se fechado) e o realizado. */
@@ -90,15 +83,6 @@ class DateOutsidePeriodException(val period: MonthPeriod) :
 private fun LocalDate.dmy() = "%02d/%02d".format(dayOfMonth, monthValue)
 
 /**
- * Como uma linha é gravada (decisão 8): [put] devolve a linha a gravar (ou nulo se nada muda) e
- * [drop] a lápide de uma linha que saiu (ou nulo se não deve sumir).
- */
-private interface WritePolicy {
-    suspend fun <E : SyncedRow<E>> put(existing: E?, content: E): E?
-    suspend fun <E : SyncedRow<E>> drop(existing: E): E?
-}
-
-/**
  * Única porta de entrada para os dados. Leituras são Flows (a UI se atualiza sozinha);
  * escritas são suspend e aceitam o mês aberto e os fechados (com data dentro do período).
  *
@@ -106,111 +90,12 @@ private interface WritePolicy {
  * excluir grava uma lápide; gravar o mesmo conteúdo que já existe não grava nada. O plano é gravado item a item,
  * com escopo ("current" ou o mês). Leituras ignoram lápides.
  */
-class BudgetRepository(
-    private val db: AppDatabase,
-    /** Avisa o agendador do sync depois de cada escrita local (default: nada; o app não pareado não muda). */
-    private val onLocalChange: () -> Unit = {},
-) {
+class BudgetRepository(db: AppDatabase, onLocalChange: () -> Unit = {}) : SyncedRepository(db, onLocalChange) {
     private val dao = db.budgetDao()
-    private val clock = SyncClock(dao)
-    private val rows = RowAccess(dao)
+    private val rows = RowAccess(dao, db.businessDao())
 
-    /** Transação de escrita; só depois do commit avisa que há o que sincronizar. */
-    private suspend fun <T> write(block: suspend () -> T): T = db.withTransaction { block() }.also { onLocalChange() }
-
-    // ---------- Política de gravação ----------
-
-    /** Edição do usuário (ou importação de backup): hlc novo, suja, sem regravar o que não mudou. */
-    private val edit = object : WritePolicy {
-        override suspend fun <E : SyncedRow<E>> put(existing: E?, content: E): E? {
-            if (existing != null && !existing.sync.deleted && existing.withSync(SyncMeta.NONE) == content.withSync(SyncMeta.NONE)) return null
-            return content.withSync(SyncMeta(clock.tick(), existing?.sync?.hlc, deleted = false, dirty = true))
-        }
-
-        override suspend fun <E : SyncedRow<E>> drop(existing: E): E? =
-            if (existing.sync.deleted) null
-            else existing.withSync(SyncMeta(clock.tick(), existing.sync.hlc, deleted = true, dirty = true))
-    }
-
-    /**
-     * Seed (dirty = false) e fechamento automático de mês (dirty = true): hlc mínimo, para nunca vencerem uma edição
-     * real, e só se a linha ainda não existe (a versão do servidor pode ter chegado antes; apagada, não ressuscita).
-     */
-    private fun insertOnly(dirty: Boolean) = object : WritePolicy {
-        override suspend fun <E : SyncedRow<E>> put(existing: E?, content: E): E? =
-            if (existing != null) null else content.withSync(SyncMeta(Hlc.MIN, baseHlc = null, deleted = false, dirty = dirty))
-
-        override suspend fun <E : SyncedRow<E>> drop(existing: E): E? = null
-    }
-
-    /**
-     * Membro (decisão 8): o plano não é gravado, vira proposta. Para cada linha que o diff mudaria grava (ou substitui) a
-     * proposta do aparelho para aquele item, como edição local. Itens iguais ao plano oficial não geram nada.
-     */
-    private inner class ProposePolicy(val deviceId: String, val deviceName: String) : WritePolicy {
-        var created = 0
-
-        override suspend fun <E : SyncedRow<E>> put(existing: E?, content: E): E? {
-            if (existing != null && !existing.sync.deleted && comparable(existing) == comparable(content)) return null
-            val proposed = RowAccess.recordOf(content.withSync(SyncMeta.NONE))
-            val current = existing?.let { RowAccess.recordOf(it) }
-            save(proposeEdit(proposed.key, current, deviceId, proposed.payload!!))
-            return null
-        }
-
-        override suspend fun <E : SyncedRow<E>> drop(existing: E): E? {
-            if (!existing.sync.deleted) save(proposeDelete(RowAccess.recordOf(existing), deviceId))
-            return null
-        }
-
-        private suspend fun save(p: Proposal) {
-            val old = dao.proposalRow(p.key)
-            val content = ProposalEntity(p.key, p.targetKey, p.proposerDeviceId, deviceName, p.baseHlc, p.deleted, p.payload, p.status, SyncMeta.NONE)
-            if (old != null && !old.sync.deleted && old.withSync(SyncMeta.NONE) == content) return
-            dao.upsertProposals(listOf(content.withSync(SyncMeta(clock.tick(), old?.sync?.hlc, deleted = false, dirty = true))))
-            created++
-        }
-    }
-
-    /** Conteúdo sem metadados e sem posição: remover um item reordena os de baixo, e isso não é uma proposta. */
-    @Suppress("UNCHECKED_CAST")
-    private fun <E : SyncedRow<E>> comparable(row: E): E = when (row) {
-        is BankFixedCostEntity -> row.copy(position = 0)
-        is CardFixedCostEntity -> row.copy(position = 0)
-        is VariableCategoryEntity -> row.copy(position = 0)
-        else -> row
-    }.withSync(SyncMeta.NONE) as E
-
-    /** Política do plano: a de edição, ou propostas se este aparelho é membro. */
-    private suspend fun planPolicy(policy: WritePolicy): WritePolicy {
-        val account = dao.syncAccount()
-        if (policy !== edit || account?.role != DeviceRole.MEMBER) return policy
-        return ProposePolicy(clock.deviceId(), account.deviceName)
-    }
-
-    private suspend fun <E : SyncedRow<E>> put(policy: WritePolicy, existing: E?, content: E, upsert: suspend (List<E>) -> Unit) {
-        policy.put(existing, content)?.let { upsert(listOf(it)) }
-    }
-
-    private suspend fun <E : SyncedRow<E>> drop(policy: WritePolicy, existing: E?, upsert: suspend (List<E>) -> Unit) {
-        if (existing != null) policy.drop(existing)?.let { upsert(listOf(it)) }
-    }
-
-    /** Diff item a item: novo ou mudado grava, sumido vira lápide, igual não faz nada. */
-    private suspend fun <E : SyncedRow<E>> putList(
-        policy: WritePolicy,
-        existing: List<E>,
-        wanted: List<E>,
-        id: (E) -> String,
-        upsert: suspend (List<E>) -> Unit,
-    ) {
-        val byId = existing.associateBy(id)
-        val wantedIds = wanted.mapTo(HashSet(), id)
-        val out = ArrayList<E>()
-        wanted.forEach { policy.put(byId[id(it)], it)?.let(out::add) }
-        existing.filter { id(it) !in wantedIds }.forEach { policy.drop(it)?.let(out::add) }
-        if (out.isNotEmpty()) upsert(out)
-    }
+    /** Backup e propostas da PJ, sempre dentro de uma transação daqui (que já avisa o sync). */
+    private val business = BusinessRepository(db)
 
     /**
      * Chamar na abertura do app: cria o seed na primeira vez e faz a virada de mês
@@ -494,9 +379,6 @@ class BudgetRepository(
 
     // ---------- Sync: propostas do plano e avisos de conflito (decisão 8) ----------
 
-    /** Papel deste aparelho no orçamento compartilhado; nulo se não está pareado. */
-    val syncRole: Flow<DeviceRole?> = dao.observeSyncRole().distinctUntilChanged()
-
     /** Propostas pendentes (o ponto na aba Plano do dono). */
     val pendingProposalCount: Flow<Int> = dao.observePendingProposalCount()
 
@@ -504,7 +386,13 @@ class BudgetRepository(
     val unresolvedConflictCount: Flow<Int> = dao.observeUnresolvedConflictCount()
 
     /** Proposta com o item atual que ela quer mudar (nulo se o item não existe). */
-    data class ProposalView(val proposal: ProposalEntity, val current: SyncRecord?, val mine: Boolean) {
+    data class ProposalView(
+        val proposal: ProposalEntity,
+        val current: SyncRecord?,
+        val mine: Boolean,
+        /** Moeda da conta PJ, para descrever propostas dela. */
+        val businessCurrency: BusinessCurrency,
+    ) {
         /** O item mudou depois da proposta: o dono é avisado antes de aprovar. */
         val isStale: Boolean get() = proposal.toProposal().isStale(current)
 
@@ -513,26 +401,33 @@ class BudgetRepository(
     }
 
     /** Aviso de conflito e se ainda dá para desfazer neste aparelho. */
-    data class ConflictView(val notice: ConflictNoticeEntity, val canUndo: Boolean)
+    data class ConflictView(val notice: ConflictNoticeEntity, val canUndo: Boolean, val businessCurrency: BusinessCurrency)
 
     /** Todas as tabelas que uma proposta ou um conflito podem tocar: qualquer mudança recalcula a lista. */
     private val syncedTables = arrayOf(
         "plan_settings", "bank_fixed_cost", "card_fixed_cost", "installment", "variable_category", "income_entry", "expense",
         "bill_payment", "bill_skip", "allocation_mark", "month_status", "closed_month", "sync_account",
+        "business_plan_settings", "business_cost", "business_income_entry", "business_withdrawal", "business_payment",
+        "business_month_status", "business_closed_month",
     )
 
     /** Propostas vivas (pendentes e decididas), cada uma com o item atual. */
     val proposals: Flow<List<ProposalView>> =
         db.invalidationTracker.createFlow("proposal", *syncedTables).map {
             val mine = clock.deviceId()
-            dao.proposals().map { ProposalView(it, rows.record(it.targetKey), it.proposerDeviceId == mine) }
+            val currency = business.currency()
+            dao.proposals().map { ProposalView(it, rows.record(it.targetKey), it.proposerDeviceId == mine, currency) }
         }
 
     /** Avisos de conflito ainda abertos. */
     val conflicts: Flow<List<ConflictView>> =
         db.invalidationTracker.createFlow("conflict_notice", *syncedTables).map {
             val role = dao.syncAccount()?.role ?: DeviceRole.OWNER
-            dao.unresolvedConflictNotices().map { ConflictView(it, it.toConflict(rows.record(it.recordKey)).canUndo(rows.record(it.recordKey), role)) }
+            val currency = business.currency()
+            dao.unresolvedConflictNotices().map {
+                val current = rows.record(it.recordKey)
+                ConflictView(it, it.toConflict(current).canUndo(current, role), currency)
+            }
         }
 
     private fun SyncedRow<*>.dirtied(): SyncedRow<*> = withSync(sync.copy(dirty = true))
@@ -549,6 +444,7 @@ class BudgetRepository(
         val current = rows.record(proposal.targetKey)
         val (record, decided) = proposal.toProposal().approve(current, clock.tick())
         SyncCodec.toEntity(record, rows.row(proposal.targetKey), System.currentTimeMillis())?.let { rows.write(it.dirtied()) }
+        if (record.deleted) (SyncCodec.parseKey(record.key) as? RowKey.BusinessCost)?.let { business.dropPaymentOf(it) }
         saveProposal(proposal, decided.status)
     }
 
@@ -588,10 +484,10 @@ class BudgetRepository(
         true
     }
 
-    /** Nomes das contas fixas do plano atual, para descrever pagamentos nos avisos de conflito. */
+    /** Nomes das contas fixas do plano atual e dos custos da PJ, para descrever pagamentos nos avisos de conflito. */
     suspend fun fixedCostNames(): Map<String, String> = currentPlan().let { plan ->
         (plan.bankFixedCosts.associate { it.id to it.name }) + plan.cardFixedCosts.associate { it.id to it.name }
-    }
+    } + business.costNames()
 
     // ---------- Backup ----------
 
@@ -612,7 +508,7 @@ class BudgetRepository(
                     ClosedMonthDto(it.month.toString(), plan.toDto(), Instant.ofEpochMilli(it.closedAtEpochMillis).toString())
                 }
             },
-            business = exportBusiness(db.businessDao()),
+            business = business.exportBackup(),
         )
         encodeBackup(file)
     }
@@ -663,7 +559,7 @@ class BudgetRepository(
                     put(edit, existing, ClosedMonthEntity(month, closedAt, SyncMeta.NONE)) { dao.upsertClosedMonths(it) }
                 }
             }
-            file.business?.let { importBusiness(db.businessDao(), it) }
+            file.business?.let { business.importBackup(it) }
             ImportSummary(file.incomeEntries.size, file.expenses.size, file.billPayments.size, closed.size)
         }
     }

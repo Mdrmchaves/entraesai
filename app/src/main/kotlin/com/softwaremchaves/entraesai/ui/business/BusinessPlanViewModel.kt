@@ -13,6 +13,7 @@ import com.softwaremchaves.entraesai.domain.calculateBusinessMonth
 import com.softwaremchaves.entraesai.domain.parseMoney
 import com.softwaremchaves.entraesai.domain.parsePercentBasisPoints
 import com.softwaremchaves.entraesai.domain.parseRate
+import com.softwaremchaves.entraesai.domain.sync.DeviceRole
 import java.time.YearMonth
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -60,9 +62,17 @@ class BusinessPlanViewModel(private val repository: BusinessRepository, selected
     private val _notice = MutableStateFlow<String?>(null)
     val notice: StateFlow<String?> = _notice.asStateFlow()
 
+    /** Membro: a edição não muda o plano, vira proposta para o dono (decisão 8). */
+    val isMember: StateFlow<Boolean> = repository.syncRole.map { it == DeviceRole.MEMBER }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    private val _proposalSent = MutableStateFlow(false)
+    val proposalSent: StateFlow<Boolean> = _proposalSent.asStateFlow()
+
     private fun write(block: suspend () -> Unit) {
         _error.value = null
         _notice.value = null
+        _proposalSent.value = false
         viewModelScope.launch {
             try {
                 block()
@@ -74,7 +84,7 @@ class BusinessPlanViewModel(private val repository: BusinessRepository, selected
 
     private fun update(change: (BusinessPlan) -> BusinessPlan) {
         val month = state.value?.month ?: return
-        write { repository.updatePlan(month, change) }
+        write { _proposalSent.value = repository.updatePlan(month, change) > 0 }
     }
 
     private fun amountOf(text: String) = parseMoney(text).coerceAtLeast(0)
@@ -92,7 +102,7 @@ class BusinessPlanViewModel(private val repository: BusinessRepository, selected
     fun setPlannedRate(text: String) = update { it.copy(plannedRate = parseRate(text)) }
     fun setOpeningCash(text: String) {
         val amount = amountOf(text)
-        write { repository.setOpeningCash(amount) }
+        write { _proposalSent.value = repository.setOpeningCash(amount) > 0 }
     }
 
     fun setTaxPercent(text: String) = update { it.copy(taxBasisPointsOfNotes = percentOf(text)) }
@@ -119,6 +129,12 @@ class BusinessPlanViewModel(private val repository: BusinessRepository, selected
     fun removeCost(elective: Boolean, id: String) = editList(elective) { list -> list.filterNot { it.id == id } }
     fun addCost(elective: Boolean) {
         val cost = BusinessCost(UUID.randomUUID().toString(), "Novo custo", 0, inBrl = true)
+        editList(elective) { it + cost }
+    }
+
+    /** Membro: o custo novo só existe como proposta, então vai completo. */
+    fun addCost(elective: Boolean, name: String, amountText: String, inBrl: Boolean) {
+        val cost = BusinessCost(UUID.randomUUID().toString(), name.trim().ifEmpty { "Novo custo" }, amountOf(amountText), inBrl)
         editList(elective) { it + cost }
     }
 }

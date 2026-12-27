@@ -5,7 +5,8 @@ You plan where each month's income goes (giving, savings, a leisure envelope, a 
 card fixed costs, installments and variable categories). The app then shows your **free margin** and how much
 of your credit card ceiling you have used, for the open month and a 12-month projection.
 
-No account, no backend, no network permission, no analytics. All data stays on the device.
+No user account and no analytics. Everything works offline and is stored on the device. Optionally, two phones can share
+the same budget through your own server (`server/`), with end-to-end encryption.
 
 The UI is in Brazilian Portuguese. The personal budget uses BRL only. The optional business account (PJ) has one
 main currency (EUR, USD or BRL). The sample data that the app loads on first launch is fictitious.
@@ -22,7 +23,7 @@ main currency (EUR, USD or BRL). The sample data that the app loads on first lau
 - Navigate to closed months and edit them. Installments added to a closed month propagate forward.
 - **Business account (PJ, optional)**: a separate flow, off until you turn it on in the Plan. It has its own main
   currency, monthly income with a forecast that you confirm later, a cascade of taxes, INSS, tithe and costs, a
-  cash balance carried between months, withdrawals, a projection and backup. It never mixes with the personal numbers.
+  cash balance carried between months, withdrawals, a projection, backup and sync. It never mixes with the personal numbers.
 
 ## Stack
 Kotlin · Jetpack Compose (Material 3) · Room (SQLite via KSP, exported schemas, migration tests) ·
@@ -63,8 +64,7 @@ node docs/prototipo/check.js docs/prototipo/index.html
 ## Status
 Personal-use MVP (v0.1.0). The four personal screens work on a physical device.
 Out of scope: bank sync, statement import, investments, automatic currency conversion, more than one account currency
-at a time, a third currency for a cost, automatic transfers between the business account and the personal budget, and
-cloud sync.
+at a time, a third currency for a cost, automatic transfers between the business account and the personal budget.
 
 ## AI-assisted development
 Built with Claude Code, following explicit project rules in [`CLAUDE.md`](CLAUDE.md) (single source of truth,

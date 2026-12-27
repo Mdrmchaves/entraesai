@@ -1,6 +1,10 @@
 package com.softwaremchaves.entraesai.ui.sync
 
+import com.softwaremchaves.entraesai.domain.BusinessCurrency
 import com.softwaremchaves.entraesai.ui.brl
+import com.softwaremchaves.entraesai.ui.money
+import com.softwaremchaves.entraesai.ui.shortMonth
+import java.time.YearMonth
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -111,5 +115,35 @@ class DescriptionsTest {
         assertEquals("Pagamento de Água, dez/26", describeConflictTitle("bill_payment/2026-12/b1", """{"amount":1,"date":"2026-12-10"}""", null) { if (it == "b1") "Água" else null })
         assertEquals("Marcação de Oferta, dez/26", describeConflictTitle("allocation_mark/2026-12/OFFERING", "{}", null))
         assertEquals("Fixo no extrato Água (só em novembro/2026)", describeConflictTitle("plan/2026-11/bank/b1", bank("Água", 1), null))
+    }
+
+    @Test
+    fun `propostas e conflitos da pj`() {
+        fun cost(amount: Long, inBrl: Boolean) = """{"name":"Internet","amount":$amount,"inBrl":$inBrl,"day":null,"elective":false,"position":0}"""
+        val usd = BusinessCurrency.USD
+        assertEquals("PJ: Novo custo operacional: Internet, ${brl(12_100)}", describeProposal("business/plan/current/cost/k1", null, cost(12_100, true), usd))
+        assertEquals(
+            "PJ: Internet: ${brl(12_100)} → ${money(2_000, usd)}",
+            describeProposal("business/plan/current/cost/k1", cost(12_100, true), cost(2_000, false), usd),
+        )
+        assertEquals("PJ: Remover custo operacional: Internet", describeProposal("business/plan/current/cost/k1", cost(1, true), null, usd))
+        fun settings(rate: Long, tithe: Boolean) = """{"openingCash":0,"currency":"EUR","plannedIncome":0,"plannedRate":$rate,""" +
+            """"taxBasisPointsOfNotes":0,"grossProLabore":0,"inssBasisPointsOfProLabore":1100,"titheEnabled":$tithe}"""
+        assertEquals(
+            "PJ: Cotação prevista: não informada → 6,0500; Desligar o dízimo",
+            describeProposal("business/plan/current/settings", null, settings(60_500, false)),
+        )
+        assertEquals(
+            "pago ${money(2_000, usd)} (${brl(12_100)}) em 05/12",
+            describeContent("business/payment/2026-12/k1", """{"amount":2000,"brlAmount":12100,"date":"2026-12-05"}""", usd),
+        )
+        assertEquals(
+            "Contrato, ${money(500_000, usd)}, nota a 6,0500, 05/12",
+            describeContent("business/income/e1", """{"name":"Contrato","amount":500000,"noteRate":60500,"date":"2026-12-05"}""", usd),
+        )
+        assertEquals(
+            "PJ: pagamento de Internet, ${shortMonth(YearMonth.of(2026, 12))}",
+            describeConflictTitle("business/payment/2026-12/k1", null, null) { "Internet" },
+        )
     }
 }

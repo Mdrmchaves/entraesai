@@ -1,23 +1,24 @@
 package com.softwaremchaves.entraesai.data
 
-import androidx.room.withTransaction
 import com.softwaremchaves.entraesai.data.backup.BusinessBackupDto
 import com.softwaremchaves.entraesai.data.backup.BusinessClosedMonthDto
 import com.softwaremchaves.entraesai.data.backup.MonthStatusDto
-import com.softwaremchaves.entraesai.data.backup.decodeBusinessPlan
-import com.softwaremchaves.entraesai.data.backup.encodeBusinessPlan
 import com.softwaremchaves.entraesai.data.backup.toDomain
 import com.softwaremchaves.entraesai.data.backup.toDto
 import com.softwaremchaves.entraesai.data.db.AppDatabase
 import com.softwaremchaves.entraesai.data.db.BusinessClosedMonthEntity
-import com.softwaremchaves.entraesai.data.db.BusinessDao
+import com.softwaremchaves.entraesai.data.db.BusinessCostEntity
 import com.softwaremchaves.entraesai.data.db.BusinessMonthStatusEntity
-import com.softwaremchaves.entraesai.data.db.BusinessSettingsEntity
+import com.softwaremchaves.entraesai.data.db.BusinessPlanSettingsEntity
+import com.softwaremchaves.entraesai.data.db.BusinessStateEntity
+import com.softwaremchaves.entraesai.data.db.SCOPE_CURRENT
+import com.softwaremchaves.entraesai.data.db.SyncMeta
 import com.softwaremchaves.entraesai.data.db.businessPlanOf
 import com.softwaremchaves.entraesai.data.db.costEntities
+import com.softwaremchaves.entraesai.data.db.settingsEntity
 import com.softwaremchaves.entraesai.data.db.toDomain
 import com.softwaremchaves.entraesai.data.db.toEntity
-import com.softwaremchaves.entraesai.data.db.withPlan
+import com.softwaremchaves.entraesai.data.sync.RowKey
 import com.softwaremchaves.entraesai.domain.BusinessBooks
 import com.softwaremchaves.entraesai.domain.BusinessCurrency
 import com.softwaremchaves.entraesai.domain.BusinessIncomeEntry
@@ -26,7 +27,10 @@ import com.softwaremchaves.entraesai.domain.BusinessMonthData
 import com.softwaremchaves.entraesai.domain.BusinessPayment
 import com.softwaremchaves.entraesai.domain.BusinessPlan
 import com.softwaremchaves.entraesai.domain.BusinessWithdrawal
+import com.softwaremchaves.entraesai.domain.INSS_ID
 import com.softwaremchaves.entraesai.domain.MonthPeriod
+import com.softwaremchaves.entraesai.domain.TAX_ID
+import com.softwaremchaves.entraesai.domain.TITHE_ID
 import com.softwaremchaves.entraesai.domain.referenceRate
 import com.softwaremchaves.entraesai.domain.rollover
 import com.softwaremchaves.entraesai.domain.withCurrency
@@ -40,29 +44,35 @@ import kotlinx.coroutines.flow.map
 
 /**
  * Porta de entrada para os dados da PJ. Mês da PJ é o mês do calendário. Escritas aceitam o mês
- * aberto e os fechados; o resto lança NotEditableException.
+ * aberto e os fechados; o resto lança NotEditableException. O plano e os lançamentos sincronizam pelas mesmas regras
+ * do PF; a chave liga/desliga e o mês aberto (business_state) são de cada aparelho.
  */
-class BusinessRepository(private val db: AppDatabase) {
+class BusinessRepository(db: AppDatabase, onLocalChange: () -> Unit = {}) : SyncedRepository(db, onLocalChange) {
     private val dao = db.businessDao()
 
     // ---------- Leitura ----------
 
     private data class Structure(
-        val settings: BusinessSettingsEntity?,
-        val plan: BusinessPlan?,
-        val closed: List<Pair<YearMonth, BusinessPlan>>,
-    )
+        val state: BusinessStateEntity?,
+        val settings: Map<String, BusinessPlanSettingsEntity>,
+        val costs: Map<String, List<BusinessCostEntity>>,
+        val closed: List<YearMonth>,
+    ) {
+        fun closedPlan(month: YearMonth): BusinessPlan? =
+            settings[month.toString()]?.let { businessPlanOf(it, costs[month.toString()].orEmpty()) }
+
+        /** Sem linha de configuração (PJ recém-ligada), valem os padrões; os custos podem já existir. */
+        val current: BusinessPlan
+            get() = businessPlanOf(settings[SCOPE_CURRENT] ?: defaultSettings, costs[SCOPE_CURRENT].orEmpty())
+    }
 
     private val structure: Flow<Structure> = combine(
-        dao.observeSettings(),
+        dao.observeState(),
+        dao.observePlanSettings(),
         dao.observeCosts(),
         dao.observeClosedMonths(),
-    ) { settings, costs, closed ->
-        Structure(
-            settings,
-            settings?.let { businessPlanOf(it, costs) },
-            closed.map { it.month to decodeBusinessPlan(it.planJson) },
-        )
+    ) { state, settings, costs, closed ->
+        Structure(state, settings.associateBy { it.scope }, costs.groupBy { it.scope }, closed.map { it.month })
     }
 
     private val entries: Flow<List<BusinessMonthData>> = combine(
@@ -86,74 +96,61 @@ class BusinessRepository(private val db: AppDatabase) {
         }
     }
 
-    /** Nulo até a PJ ser ligada pela primeira vez. */
+    /** Nulo até a PJ ser ligada neste aparelho pela primeira vez. */
     val books: Flow<BusinessBooks?> = combine(structure, entries) { s, data ->
-        val settings = s.settings ?: return@combine null
+        val state = s.state ?: return@combine null
         val byMonth = data.associateBy { it.month }
         fun dataOf(month: YearMonth) = byMonth[month] ?: BusinessMonthData(month)
-        // O filtro cobre o instante da virada em que as tabelas ainda não emitiram juntas.
-        val closed = s.closed
-            .filter { (month, _) -> month < settings.openMonth }
-            .map { (month, plan) -> BusinessMonth(plan, dataOf(month), isOpen = false) }
-        val open = BusinessMonth(s.plan!!, dataOf(settings.openMonth), isOpen = true)
-        BusinessBooks(settings.enabled, settings.openingCash, closed + open)
+        // Meses fechados por outro aparelho podem chegar antes da virada daqui, ou antes do plano deles.
+        val closed = s.closed.filter { it < state.openMonth }.mapNotNull { month ->
+            s.closedPlan(month)?.let { BusinessMonth(it, dataOf(month), isOpen = false) }
+        }
+        val open = BusinessMonth(s.current, dataOf(state.openMonth), isOpen = true)
+        BusinessBooks(state.enabled, s.settings[SCOPE_CURRENT]?.openingCash ?: 0, closed + open)
     }.distinctUntilChanged()
 
-    val enabled: Flow<Boolean> = books.map { it?.enabled ?: false }.distinctUntilChanged()
+    val enabled: Flow<Boolean> = dao.observeState().map { it?.enabled ?: false }.distinctUntilChanged()
 
     // ---------- Ligar, desligar e virada ----------
 
     /** Virada de mês; não faz nada se a PJ está desligada ou nunca foi ligada. */
-    suspend fun start(today: LocalDate, now: Instant = Instant.now()) = db.withTransaction<Unit> {
-        val settings = dao.settings()
-        if (settings != null && settings.enabled) {
-            val turn = rollover(settings.openMonth, today, null)
+    suspend fun start(today: LocalDate, now: Instant = Instant.now()) = write {
+        val state = dao.state()
+        if (state != null && state.enabled) {
+            val turn = rollover(state.openMonth, today, null)
             if (turn.monthsToClose.isNotEmpty()) {
-                close(turn.monthsToClose, now)
-                dao.upsertSettings(settings.copy(openMonth = turn.openMonth))
+                turn.monthsToClose.forEach { close(it, currentPlan(), now.toEpochMilli()) }
+                dao.upsertState(state.copy(openMonth = turn.openMonth))
             }
         }
     }
 
     /**
-     * Desligar só muda a chave. Religar em outro mês fecha o antigo aberto só se ele tem lançamento e
+     * Desligar só muda a chave deste aparelho. Religar em outro mês fecha o antigo aberto só se ele tem lançamento e
      * pula os meses desligados: eles não podem gerar custos no caixa.
      */
-    suspend fun setEnabled(enabled: Boolean, today: LocalDate, now: Instant = Instant.now()) = db.withTransaction<Unit> {
-        val settings = dao.settings()
+    suspend fun setEnabled(enabled: Boolean, today: LocalDate, now: Instant = Instant.now()) = write {
+        val state = dao.state()
         val current = YearMonth.from(today)
         when {
-            settings == null -> if (enabled) create(current)
-            settings.enabled == enabled -> Unit
-            enabled && settings.openMonth < current -> {
-                if (!isEmpty(settings.openMonth)) close(listOf(settings.openMonth), now)
-                dao.upsertSettings(settings.copy(enabled = true, openMonth = current))
+            state == null -> if (enabled) dao.upsertState(BusinessStateEntity(enabled = true, openMonth = current))
+            state.enabled == enabled -> Unit
+            enabled && state.openMonth < current -> {
+                if (!isEmpty(state.openMonth)) close(state.openMonth, currentPlan(), now.toEpochMilli())
+                dao.upsertState(state.copy(enabled = true, openMonth = current))
             }
-            else -> dao.upsertSettings(settings.copy(enabled = enabled))
+            else -> dao.upsertState(state.copy(enabled = enabled))
         }
     }
 
-    private suspend fun create(openMonth: YearMonth) {
-        val plan = BusinessPlan()
-        val settings = BusinessSettingsEntity(
-            enabled = true,
-            openMonth = openMonth,
-            openingCash = 0,
-            currency = plan.currency,
-            plannedIncome = plan.plannedIncome,
-            plannedRate = plan.plannedRate,
-            taxBasisPointsOfNotes = plan.taxBasisPointsOfNotes,
-            grossProLabore = plan.grossProLabore,
-            inssBasisPointsOfProLabore = plan.inssBasisPointsOfProLabore,
-            titheEnabled = plan.titheEnabled,
-        )
-        dao.upsertSettings(settings)
-    }
-
-    /** Grava o snapshot do plano atual para cada mês (usar dentro de transação). */
-    private suspend fun close(months: List<YearMonth>, now: Instant) {
-        val planJson = encodeBusinessPlan(currentPlan())
-        dao.upsertClosedMonths(months.map { BusinessClosedMonthEntity(it, planJson, now.toEpochMilli()) })
+    /**
+     * Copia [plan] para o escopo do mês e o marca como fechado. Com hlc mínimo, como no PF: não vence nem apaga o
+     * fechamento que outro aparelho já tenha feito.
+     */
+    private suspend fun close(month: YearMonth, plan: BusinessPlan, closedAtMillis: Long) {
+        val copy = insertOnly(dirty = true)
+        writePlan(month.toString(), plan, copy)
+        put(copy, dao.closedMonthRow(month), BusinessClosedMonthEntity(month, closedAtMillis, SyncMeta.NONE)) { dao.upsertClosedMonths(it) }
     }
 
     private suspend fun isEmpty(month: YearMonth): Boolean =
@@ -161,15 +158,15 @@ class BusinessRepository(private val db: AppDatabase) {
 
     // ---------- Escrita: mês aberto ou fechado; nunca futuro ----------
 
-    private suspend fun requireSettings(): BusinessSettingsEntity =
-        dao.settings() ?: throw NotEditableException("A PJ ainda não foi ligada.")
+    private suspend fun requireState(): BusinessStateEntity =
+        dao.state() ?: throw NotEditableException("A PJ ainda não foi ligada.")
 
-    private suspend fun requireEditable(month: YearMonth): BusinessSettingsEntity {
-        val settings = requireSettings()
-        val open = settings.openMonth
+    private suspend fun requireEditable(month: YearMonth): BusinessStateEntity {
+        val state = requireState()
+        val open = state.openMonth
         if (month.isAfter(open)) throw NotEditableException("Ainda não dá para lançar em $month: o mês aberto é $open.")
-        if (month != open && dao.closedMonth(month) == null) throw NotEditableException("O mês $month não existe no app.")
-        return settings
+        if (month != open && closedPlan(month) == null) throw NotEditableException("O mês $month não existe no app.")
+        return state
     }
 
     private fun requireInMonth(month: YearMonth, date: LocalDate) {
@@ -177,68 +174,77 @@ class BusinessRepository(private val db: AppDatabase) {
         if (date !in period) throw DateOutsidePeriodException(period)
     }
 
-    suspend fun saveIncomeEntry(month: YearMonth, entry: BusinessIncomeEntry) = db.withTransaction<Unit> {
+    suspend fun saveIncomeEntry(month: YearMonth, entry: BusinessIncomeEntry) = write {
         requireEditable(month)
         requireInMonth(month, entry.date)
-        dao.upsertIncomeEntries(listOf(entry.toEntity()))
+        put(edit, dao.incomeEntryRow(entry.id), entry.toEntity()) { dao.upsertIncomeEntries(it) }
     }
 
-    suspend fun deleteIncomeEntry(id: String) = dao.deleteIncomeEntry(id)
+    suspend fun deleteIncomeEntry(id: String) = write { drop(edit, dao.incomeEntryRow(id)) { dao.upsertIncomeEntries(it) } }
 
-    suspend fun setIncomeComplete(month: YearMonth, complete: Boolean) = db.withTransaction<Unit> {
+    suspend fun setIncomeComplete(month: YearMonth, complete: Boolean) = write {
         requireEditable(month)
-        dao.upsertMonthStatuses(listOf(BusinessMonthStatusEntity(month, complete)))
+        put(edit, dao.monthStatusRow(month), BusinessMonthStatusEntity(month, complete, SyncMeta.NONE)) { dao.upsertMonthStatuses(it) }
     }
 
-    suspend fun saveWithdrawal(month: YearMonth, withdrawal: BusinessWithdrawal) = db.withTransaction<Unit> {
+    suspend fun saveWithdrawal(month: YearMonth, withdrawal: BusinessWithdrawal) = write {
         requireEditable(month)
         requireInMonth(month, withdrawal.date)
-        dao.upsertWithdrawals(listOf(withdrawal.toEntity()))
+        put(edit, dao.withdrawalRow(withdrawal.id), withdrawal.toEntity()) { dao.upsertWithdrawals(it) }
     }
 
-    suspend fun deleteWithdrawal(id: String) = dao.deleteWithdrawal(id)
+    suspend fun deleteWithdrawal(id: String) = write { drop(edit, dao.withdrawalRow(id)) { dao.upsertWithdrawals(it) } }
 
     /** Aceita datas até o fim do 2º mês seguinte: o imposto vence depois do mês a que se refere. */
-    suspend fun pay(payment: BusinessPayment) = db.withTransaction<Unit> {
+    suspend fun pay(payment: BusinessPayment) = write {
         requireEditable(payment.month)
         val first = payment.month.atDay(1)
         val last = payment.month.plusMonths(2).atEndOfMonth()
         if (payment.date < first || payment.date > last) {
             throw NotEditableException("A data precisa estar entre ${first.dayAndMonth()} e ${last.dayAndMonth()}.")
         }
-        dao.upsertPayments(listOf(payment.toEntity()))
+        put(edit, dao.paymentRow(payment.month, payment.costId), payment.toEntity()) { dao.upsertPayments(it) }
     }
 
-    suspend fun undoPayment(month: YearMonth, costId: String) = dao.deletePayment(month, costId)
+    suspend fun undoPayment(month: YearMonth, costId: String) = write { dropPayment(month, costId) }
+
+    private suspend fun dropPayment(month: YearMonth, costId: String) =
+        drop(edit, dao.paymentRow(month, costId)) { dao.upsertPayments(it) }
 
     /**
      * Mês aberto: altera o plano atual, que vale também para os próximos. Mês fechado: altera só o
-     * snapshot dele. A moeda só muda por [changeCurrency].
+     * snapshot dele. A moeda só muda por [changeCurrency]. Num aparelho membro nada é gravado no plano:
+     * devolve quantas propostas foram criadas (0 se nada mudou).
      */
-    suspend fun updatePlan(month: YearMonth, change: (BusinessPlan) -> BusinessPlan) = db.withTransaction<Unit> {
-        val settings = requireEditable(month)
-        val closed = if (month == settings.openMonth) null else dao.closedMonth(month)
-        val before = closed?.let { decodeBusinessPlan(it.planJson) } ?: currentPlan()
+    suspend fun updatePlan(month: YearMonth, change: (BusinessPlan) -> BusinessPlan): Int = write {
+        val isOpen = month == requireEditable(month).openMonth
+        val before = if (isOpen) currentPlan() else closedPlan(month)!!
         val after = change(before)
         if (after.currency != before.currency) throw NotEditableException("A moeda não muda por aqui.")
-        if (closed != null) {
-            dao.upsertClosedMonths(listOf(closed.copy(planJson = encodeBusinessPlan(after))))
-        } else {
-            replacePlan(settings, after)
-        }
         // Custo removido não pode deixar pagamento órfão no mês editado; os outros meses não mudam.
-        val kept = (after.operationalCosts + after.electiveCosts).map { it.id }
-        (before.operationalCosts + before.electiveCosts)
-            .filter { it.id !in kept }
-            .forEach { dao.deletePayment(month, it.id) }
+        // No membro a remoção é só proposta: o pagamento sai quando o dono aprovar (ver dropPaymentOf).
+        if (!isMember()) {
+            val kept = (after.operationalCosts + after.electiveCosts).map { it.id }
+            (before.operationalCosts + before.electiveCosts).filter { it.id !in kept }.forEach { dropPayment(month, it.id) }
+        }
+        writePlan(if (isOpen) SCOPE_CURRENT else month.toString(), after, edit)
     }
 
-    /** Troca a moeda principal (só com o mês aberto sem lançamentos) e zera o caixa inicial. */
-    suspend fun changeCurrency(new: BusinessCurrency) = db.withTransaction<Unit> {
-        val settings = requireSettings()
+    /** O dono aprovou a remoção de um custo: apaga o pagamento dele no mês daquele plano. Dentro da transação de quem chama. */
+    internal suspend fun dropPaymentOf(cost: RowKey.BusinessCost) {
+        val month = if (cost.scope == SCOPE_CURRENT) dao.state()?.openMonth else YearMonth.parse(cost.scope)
+        if (month != null) dropPayment(month, cost.id)
+    }
+
+    /**
+     * Troca a moeda principal (só com o mês aberto sem lançamentos) e zera o caixa inicial. Só o dono: a troca mexe em
+     * vários itens de uma vez, e aprovar metade das propostas misturaria moedas.
+     */
+    suspend fun changeCurrency(new: BusinessCurrency) = write {
+        val open = requireState().openMonth
         val plan = currentPlan()
         if (new != plan.currency) {
-            val open = settings.openMonth
+            if (isMember()) throw NotEditableException("Só o dono do orçamento troca a moeda da conta.")
             if (!isEmpty(open)) {
                 throw NotEditableException(
                     "Troque a moeda num mês sem lançamentos: o mês aberto já tem entradas, retiradas ou pagamentos.",
@@ -251,88 +257,106 @@ class BusinessRepository(private val db: AppDatabase) {
             if (rate <= 0 && plan.isForeign && new == BusinessCurrency.BRL && hasForeignValues) {
                 throw NotEditableException("Informe a cotação prevista antes de trocar para real: ela converte os valores.")
             }
-            replacePlan(settings.copy(openingCash = 0), plan.withCurrency(new, rate))
+            writePlan(SCOPE_CURRENT, plan.withCurrency(new, rate), edit, openingCash = 0)
         }
     }
 
-    suspend fun setOpeningCash(amount: Long) = db.withTransaction<Unit> {
-        dao.upsertSettings(requireSettings().copy(openingCash = amount))
+    /** Devolve quantas propostas foram criadas, como [updatePlan]. */
+    suspend fun setOpeningCash(amount: Long): Int = write {
+        requireState()
+        writePlan(SCOPE_CURRENT, currentPlan(), edit, openingCash = amount)
     }
 
-    private suspend fun replacePlan(settings: BusinessSettingsEntity, plan: BusinessPlan) {
-        dao.upsertSettings(settings.withPlan(plan))
-        dao.deleteCosts()
-        dao.insertCosts(plan.costEntities())
+    /**
+     * Grava o plano de um escopo item a item. [openingCash] nulo mantém o atual. Devolve quantas propostas criou (membro).
+     * O plano atual que ainda não existe aqui e continua com os valores padrão não é gravado: viraria uma edição capaz de
+     * vencer o plano de outro aparelho.
+     */
+    private suspend fun writePlan(scope: String, plan: BusinessPlan, policy: WritePolicy, openingCash: Long? = null): Int {
+        val planPolicy = planPolicy(policy)
+        val existing = dao.planSettingsRow(scope)
+        val settings = plan.settingsEntity(scope, openingCash ?: existing?.openingCash ?: 0)
+        if (existing != null || scope != SCOPE_CURRENT || settings != defaultSettings) {
+            put(planPolicy, existing, settings) { dao.upsertPlanSettings(it) }
+        }
+        putList(planPolicy, dao.costsOfScope(scope), plan.costEntities(scope), { it.id }) { dao.upsertCosts(it) }
+        return (planPolicy as? ProposePolicy)?.created ?: 0
     }
 
-    private suspend fun currentPlan(): BusinessPlan = businessPlanOf(dao.settings()!!, dao.costs())
+    private suspend fun planOfScope(scope: String): BusinessPlan? = dao.planSettings(scope)?.let { businessPlanOf(it, dao.costs(scope)) }
+
+    private suspend fun currentPlan(): BusinessPlan =
+        businessPlanOf(dao.planSettings(SCOPE_CURRENT) ?: defaultSettings, dao.costs(SCOPE_CURRENT))
+
+    /** Plano do mês fechado; nulo se o mês não está fechado (ou ainda sem plano). */
+    private suspend fun closedPlan(month: YearMonth): BusinessPlan? =
+        if (dao.closedMonth(month) == null) null else planOfScope(month.toString())
+
+    // ---------- Para o BudgetRepository: descrições do sync e backup (dentro da transação dele) ----------
+
+    /** Moeda atual da conta, para escrever valores em propostas e conflitos. */
+    internal suspend fun currency(): BusinessCurrency = currentPlan().currency
+
+    /** Nomes dos itens da PJ pelo id, para descrever pagamentos. */
+    internal suspend fun costNames(): Map<String, String> = currentPlan().let { plan ->
+        (plan.operationalCosts + plan.electiveCosts).associate { it.id to it.name } +
+            mapOf(TAX_ID to "Imposto", INSS_ID to "INSS", TITHE_ID to "Dízimo")
+    }
+
+    /** Nulo se a PJ nunca foi ligada neste aparelho. */
+    internal suspend fun exportBackup(): BusinessBackupDto? {
+        val state = dao.state() ?: return null
+        return BusinessBackupDto(
+            enabled = state.enabled,
+            openMonth = state.openMonth.toString(),
+            openingCash = dao.planSettings(SCOPE_CURRENT)?.openingCash ?: 0,
+            plan = currentPlan().toDto(),
+            incomeEntries = dao.allIncomeEntries().map { it.toDomain().toDto() },
+            withdrawals = dao.allWithdrawals().map { it.toDomain().toDto() },
+            payments = dao.allPayments().map { it.toDomain().toDto() },
+            monthStatuses = dao.allMonthStatuses().map { MonthStatusDto(it.month.toString(), it.incomeComplete) },
+            closedMonths = dao.allClosedMonths().mapNotNull {
+                planOfScope(it.month.toString())?.let { plan ->
+                    BusinessClosedMonthDto(it.month.toString(), plan.toDto(), Instant.ofEpochMilli(it.closedAtEpochMillis).toString())
+                }
+            },
+        )
+    }
+
+    /** Plano, chave e caixa inicial vêm do arquivo; o resto é mesclado. O mês aberto do aparelho fica. */
+    internal suspend fun importBackup(backup: BusinessBackupDto) {
+        val open = dao.state()?.openMonth ?: YearMonth.parse(backup.openMonth)
+        val plan = backup.plan.toDomain()
+        dao.upsertState(BusinessStateEntity(enabled = backup.enabled, openMonth = open))
+        writePlan(SCOPE_CURRENT, plan, edit, backup.openingCash)
+        backup.incomeEntries.map { it.toDomain() }.forEach {
+            put(edit, dao.incomeEntryRow(it.id), it.toEntity()) { rows -> dao.upsertIncomeEntries(rows) }
+        }
+        backup.withdrawals.map { it.toDomain() }.forEach {
+            put(edit, dao.withdrawalRow(it.id), it.toEntity()) { rows -> dao.upsertWithdrawals(rows) }
+        }
+        backup.payments.map { it.toDomain() }.forEach {
+            put(edit, dao.paymentRow(it.month, it.costId), it.toEntity()) { rows -> dao.upsertPayments(rows) }
+        }
+        backup.monthStatuses.forEach {
+            val month = YearMonth.parse(it.month)
+            put(edit, dao.monthStatusRow(month), BusinessMonthStatusEntity(month, it.incomeComplete, SyncMeta.NONE)) { rows -> dao.upsertMonthStatuses(rows) }
+        }
+        // Mês que já existe aqui recebe o plano do arquivo como edição; mês novo entra como um fechamento normal.
+        backup.closedMonths.filter { YearMonth.parse(it.month) < open }.forEach {
+            val month = YearMonth.parse(it.month)
+            if (dao.closedMonth(month) != null) writePlan(month.toString(), it.plan.toDomain(), edit)
+            else close(month, it.plan.toDomain(), Instant.parse(it.closedAt).toEpochMilli())
+        }
+        // O mês aberto do arquivo já passou neste aparelho: fecha com o plano do arquivo, ou os lançamentos sumiriam.
+        val fileOpen = YearMonth.parse(backup.openMonth)
+        if (fileOpen < open && !isEmpty(fileOpen) && dao.closedMonth(fileOpen) == null) {
+            close(fileOpen, plan, Instant.now().toEpochMilli())
+        }
+    }
 }
+
+/** Plano atual enquanto ninguém configurou nada. */
+private val defaultSettings = BusinessPlan().settingsEntity(SCOPE_CURRENT, openingCash = 0)
 
 private fun LocalDate.dayAndMonth() = "%02d/%02d".format(dayOfMonth, monthValue)
-
-// ---------- Backup (chamado pelo BudgetRepository, dentro da transação dele) ----------
-
-/** Nulo se a PJ nunca foi ligada. */
-internal suspend fun exportBusiness(dao: BusinessDao): BusinessBackupDto? {
-    val settings = dao.settings() ?: return null
-    return BusinessBackupDto(
-        enabled = settings.enabled,
-        openMonth = settings.openMonth.toString(),
-        openingCash = settings.openingCash,
-        plan = businessPlanOf(settings, dao.costs()).toDto(),
-        incomeEntries = dao.allIncomeEntries().map { it.toDomain().toDto() },
-        withdrawals = dao.allWithdrawals().map { it.toDomain().toDto() },
-        payments = dao.allPayments().map { it.toDomain().toDto() },
-        monthStatuses = dao.allMonthStatuses().map { MonthStatusDto(it.month.toString(), it.incomeComplete) },
-        closedMonths = dao.closedMonths().map {
-            BusinessClosedMonthDto(
-                it.month.toString(),
-                decodeBusinessPlan(it.planJson).toDto(),
-                Instant.ofEpochMilli(it.closedAtEpochMillis).toString(),
-            )
-        },
-    )
-}
-
-/** Plano, chave e caixa inicial vêm do arquivo; o resto é mesclado. O mês aberto do aparelho fica. */
-internal suspend fun importBusiness(dao: BusinessDao, backup: BusinessBackupDto) {
-    val open = dao.settings()?.openMonth ?: YearMonth.parse(backup.openMonth)
-    val plan = backup.plan.toDomain()
-    dao.upsertSettings(
-        BusinessSettingsEntity(
-            enabled = backup.enabled,
-            openMonth = open,
-            openingCash = backup.openingCash,
-            currency = plan.currency,
-            plannedIncome = plan.plannedIncome,
-            plannedRate = plan.plannedRate,
-            taxBasisPointsOfNotes = plan.taxBasisPointsOfNotes,
-            grossProLabore = plan.grossProLabore,
-            inssBasisPointsOfProLabore = plan.inssBasisPointsOfProLabore,
-            titheEnabled = plan.titheEnabled,
-        ),
-    )
-    dao.deleteCosts()
-    dao.insertCosts(plan.costEntities())
-    dao.upsertIncomeEntries(backup.incomeEntries.map { it.toDomain().toEntity() })
-    dao.upsertWithdrawals(backup.withdrawals.map { it.toDomain().toEntity() })
-    dao.upsertPayments(backup.payments.map { it.toDomain().toEntity() })
-    dao.upsertMonthStatuses(backup.monthStatuses.map { BusinessMonthStatusEntity(YearMonth.parse(it.month), it.incomeComplete) })
-    dao.upsertClosedMonths(
-        backup.closedMonths
-            .map {
-                BusinessClosedMonthEntity(
-                    YearMonth.parse(it.month),
-                    encodeBusinessPlan(it.plan.toDomain()),
-                    Instant.parse(it.closedAt).toEpochMilli(),
-                )
-            }
-            .filter { it.month.isBefore(open) },
-    )
-    // O mês aberto do arquivo já passou neste aparelho: fecha com o plano do arquivo, ou os lançamentos sumiriam.
-    val fileOpen = YearMonth.parse(backup.openMonth)
-    val hasEntries = dao.entryCount(fileOpen, fileOpen.atDay(1), fileOpen.atEndOfMonth()) > 0
-    if (fileOpen < open && hasEntries && dao.closedMonth(fileOpen) == null) {
-        dao.upsertClosedMonths(listOf(BusinessClosedMonthEntity(fileOpen, encodeBusinessPlan(plan), Instant.now().toEpochMilli())))
-    }
-}

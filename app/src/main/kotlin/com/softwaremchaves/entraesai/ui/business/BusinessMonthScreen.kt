@@ -71,6 +71,7 @@ import com.softwaremchaves.entraesai.ui.components.WarnNote
 import com.softwaremchaves.entraesai.ui.components.defaultDateIn
 import com.softwaremchaves.entraesai.ui.dayMonth
 import com.softwaremchaves.entraesai.ui.money
+import com.softwaremchaves.entraesai.ui.month.ConflictBanner
 import com.softwaremchaves.entraesai.ui.percent
 import com.softwaremchaves.entraesai.ui.plainNumber
 import com.softwaremchaves.entraesai.ui.rateText
@@ -80,7 +81,13 @@ import java.time.LocalDate
 
 /** Tela Mês da PJ. Só exibe: os números vêm do BusinessMonthViewModel (regras no :domain). */
 @Composable
-fun BusinessMonthScreen(viewModel: BusinessMonthViewModel, onGoToPlan: () -> Unit, contentPadding: PaddingValues) {
+fun BusinessMonthScreen(
+    viewModel: BusinessMonthViewModel,
+    conflictCount: Int,
+    onGoToPlan: () -> Unit,
+    onOpenConflicts: () -> Unit,
+    contentPadding: PaddingValues,
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val flash by viewModel.flash.collectAsStateWithLifecycle()
     val s = state ?: return
@@ -90,6 +97,7 @@ fun BusinessMonthScreen(viewModel: BusinessMonthViewModel, onGoToPlan: () -> Uni
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        if (conflictCount > 0) item { ConflictBanner(conflictCount, onOpenConflicts) }
         item { DistributableCard(s, onGoToPlan) }
         if (s.carriedCash != null && s.endCash != null) {
             item { CompanyCashCard(s, s.carriedCash, s.endCash) }

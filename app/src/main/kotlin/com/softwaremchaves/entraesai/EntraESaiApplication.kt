@@ -21,7 +21,7 @@ class EntraESaiApplication : Application() {
 
     val syncScheduler: SyncScheduler by lazy { SyncScheduler(this) { syncEngine.status.value.paired } }
     val repository: BudgetRepository by lazy { BudgetRepository(database, onLocalChange = syncScheduler::onLocalChange) }
-    val businessRepository: BusinessRepository by lazy { BusinessRepository(database) }
+    val businessRepository: BusinessRepository by lazy { BusinessRepository(database, onLocalChange = syncScheduler::onLocalChange) }
     val syncEngine: SyncEngine by lazy { SyncEngine(HttpSyncApi(), SyncStore(database), BuildConfig.SYNC_SERVER_URL) }
 
     override fun onCreate() {

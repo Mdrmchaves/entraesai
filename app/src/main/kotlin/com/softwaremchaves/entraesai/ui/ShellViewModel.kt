@@ -72,6 +72,10 @@ class ShellViewModel(
         role == DeviceRole.OWNER && n > 0
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
+    /** Conflitos resolvidos pelo sync e ainda não vistos, para o banner do Mês da PJ (a lista é a mesma do PF). */
+    val conflictCount: StateFlow<Int> = repository.unresolvedConflictCount
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
     val header: StateFlow<Header?> = showBusiness.flatMapLatest { business ->
         if (business) businessHeader else personalHeader(repository)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)

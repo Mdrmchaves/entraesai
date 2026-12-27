@@ -6,6 +6,16 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import androidx.room.migration.AutoMigrationSpec
+import androidx.sqlite.db.SupportSQLiteDatabase
+
+/**
+ * Um aparelho na v4 ignora os registros da PJ que chegam do servidor, mas anda com o lastSeq. Ao atualizar, ele baixa
+ * tudo de novo para não perder esses registros; aplicar outra vez o que já tem não muda nada.
+ */
+class ResyncForBusiness : AutoMigrationSpec {
+    override fun onPostMigrate(db: SupportSQLiteDatabase) = db.execSQL("UPDATE sync_account SET lastSeq = 0")
+}
 
 @Database(
     entities = [
@@ -26,7 +36,8 @@ import androidx.room.TypeConverters
         ProposalEntity::class,
         ConflictNoticeEntity::class,
         SyncAccountEntity::class,
-        BusinessSettingsEntity::class,
+        BusinessStateEntity::class,
+        BusinessPlanSettingsEntity::class,
         BusinessCostEntity::class,
         BusinessIncomeEntryEntity::class,
         BusinessWithdrawalEntity::class,
@@ -38,8 +49,8 @@ import androidx.room.TypeConverters
     exportSchema = true,
     // v2: plan_settings.closingDay. v3: tabela bill_skip. O Room gera as migrações comparando os esquemas em app/schemas.
     // v4 (sync): metadados de sync, lápides, plano com escopo, conta do aparelho e tabelas novas; migração manual em Migrations.kt.
-    // v5: tabelas business_* (PJ).
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 4, to = 5)],
+    // v5: tabelas business_* (PJ), com sync desde o começo.
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 4, to = 5, spec = ResyncForBusiness::class)],
 )
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
