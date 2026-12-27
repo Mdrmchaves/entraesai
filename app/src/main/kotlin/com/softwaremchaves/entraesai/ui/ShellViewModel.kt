@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.softwaremchaves.entraesai.data.BudgetRepository
 import com.softwaremchaves.entraesai.data.BusinessRepository
 import com.softwaremchaves.entraesai.domain.MonthPeriod
+import com.softwaremchaves.entraesai.domain.sync.DeviceRole
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -65,6 +66,11 @@ class ShellViewModel(
     /** Verdadeiro quando as abas mostram a PJ. */
     val showBusiness: StateFlow<Boolean> = combine(businessEnabled, businessSelected) { enabled, selected -> enabled && selected }
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    /** Ponto na aba Plano: o dono tem propostas esperando. */
+    val planBadge: StateFlow<Boolean> = combine(repository.syncRole, repository.pendingProposalCount) { role, n ->
+        role == DeviceRole.OWNER && n > 0
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     val header: StateFlow<Header?> = showBusiness.flatMapLatest { business ->
         if (business) businessHeader else personalHeader(repository)

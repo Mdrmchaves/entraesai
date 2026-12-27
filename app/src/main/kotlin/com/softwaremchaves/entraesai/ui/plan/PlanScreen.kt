@@ -41,6 +41,7 @@ import com.softwaremchaves.entraesai.ui.components.PrimaryButton
 import com.softwaremchaves.entraesai.ui.installmentInfo
 import com.softwaremchaves.entraesai.ui.monthTitle
 import com.softwaremchaves.entraesai.ui.plainNumber
+import com.softwaremchaves.entraesai.ui.sync.SharingViewModel
 import com.softwaremchaves.entraesai.ui.theme.AppTheme
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -50,9 +51,17 @@ fun PlanScreen(
     viewModel: PlanViewModel,
     backup: BackupViewModel,
     profiles: @Composable () -> Unit,
+    sharing: SharingViewModel,
+    onOpenSharing: () -> Unit,
     contentPadding: PaddingValues,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val isMember by viewModel.isMember.collectAsStateWithLifecycle()
+    val proposalSent by viewModel.proposalSent.collectAsStateWithLifecycle()
+    val pending by viewModel.pendingProposals.collectAsStateWithLifecycle()
+    val mine by viewModel.myProposals.collectAsStateWithLifecycle()
+    // Membro: "Adicionar fixo" pede nome e valor, porque o item novo só existe como proposta (não aparece na lista até o dono aprovar).
+    var addFixed by remember { mutableStateOf<FixedKind?>(null) }
     val error by viewModel.error.collectAsStateWithLifecycle()
     val notice by viewModel.notice.collectAsStateWithLifecycle()
     val s = state ?: return
@@ -70,6 +79,10 @@ fun PlanScreen(
             }
         }
         error?.let { item { Message(it, error = true) } }
+        item { SharingCard(sharing, onOpenSharing) }
+        if (pending.isNotEmpty()) item { PendingProposalsCard(pending, viewModel::approve, viewModel::reject) }
+        if (proposalSent) item { Message("Proposta enviada ao dono. Vale depois que ele aprovar.") }
+        if (mine.isNotEmpty()) item { MyProposalsCard(mine, viewModel::dismiss) }
         item {
             AppCard {
                 CardTitle("Resumo", Modifier.padding(bottom = 10.dp))
@@ -121,7 +134,7 @@ fun PlanScreen(
                         ArmedDeleteButton(armed == f.id, { armedRemove(f.id) { viewModel.removeBank(f.id) } }, label = "Remover")
                     }
                 }
-                GhostButton("Adicionar fixo", viewModel::addBank, Modifier.padding(top = 12.dp), small = true)
+                GhostButton("Adicionar fixo", { if (isMember) addFixed = FixedKind.BANK else viewModel.addBank() }, Modifier.padding(top = 12.dp), small = true)
             }
         }
         item {
@@ -133,7 +146,7 @@ fun PlanScreen(
                         ArmedDeleteButton(armed == f.id, { armedRemove(f.id) { viewModel.removeCard(f.id) } }, label = "Remover")
                     }
                 }
-                GhostButton("Adicionar fixo", viewModel::addCard, Modifier.padding(top = 12.dp), small = true)
+                GhostButton("Adicionar fixo", { if (isMember) addFixed = FixedKind.CARD else viewModel.addCard() }, Modifier.padding(top = 12.dp), small = true)
             }
         }
         item {
@@ -164,8 +177,10 @@ fun PlanScreen(
         }
         item {
             Section("Previsto de variáveis por mês") {
-                ItemList(plan.variableCategories.map { it.id }) { i ->
-                    val v = plan.variableCategories[i]
+                // Reembolsáveis não tem previsto: fica fora da conta (decisão 9).
+                val planned = plan.variableCategories.filter { !it.isReimbursable }
+                ItemList(planned.map { it.id }) { i ->
+                    val v = planned[i]
                     Labeled(v.name) { MoneyCommit(v.planned) { viewModel.setPlannedVariable(v.id, it) } }
                 }
                 GhostButton("Usar gastos deste mês como previsto", viewModel::useActualAsPlanned, Modifier.padding(top = 12.dp), small = true)
@@ -174,6 +189,17 @@ fun PlanScreen(
         }
         item { profiles() }
         item { BackupCard(backup) }
+    }
+
+    addFixed?.let { kind ->
+        AddFixedDialog(
+            title = if (kind == FixedKind.BANK) "Novo fixo no extrato" else "Novo fixo no cartão",
+            onDismiss = { addFixed = null },
+            onConfirm = { name, amount ->
+                if (kind == FixedKind.BANK) viewModel.addBank(name, amount) else viewModel.addCard(name, amount)
+                addFixed = null
+            },
+        )
     }
 }
 

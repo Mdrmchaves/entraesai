@@ -16,3 +16,7 @@ captures/
 # OS
 .DS_Store
 Thumbs.db
+
+# Servidor de sincronização (Node/Wrangler)
+server/node_modules/
+server/.wrangler/

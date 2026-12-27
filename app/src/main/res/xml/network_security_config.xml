@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Release: só HTTPS. O debug (src/debug) sobrescreve este arquivo para liberar 127.0.0.1 e localhost. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+</network-security-config>

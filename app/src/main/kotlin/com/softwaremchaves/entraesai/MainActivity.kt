@@ -19,7 +19,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge() // desenha atrás das barras do sistema; o Scaffold cuida dos espaços
         val prefs = UiPrefs(this)
         setContent {
-            EntraTheme { AppShell(app.repository, app.businessRepository, prefs) }
+            EntraTheme { AppShell(app.repository, app.businessRepository, prefs, app.syncEngine, app.syncScheduler) }
         }
     }
 
@@ -31,5 +31,7 @@ class MainActivity : ComponentActivity() {
             app.repository.start(today)
             app.businessRepository.start(today)
         }
+        // Sincroniza ao abrir (e ao voltar para o app); sem pareamento não faz nada.
+        app.syncScheduler.syncNow()
     }
 }

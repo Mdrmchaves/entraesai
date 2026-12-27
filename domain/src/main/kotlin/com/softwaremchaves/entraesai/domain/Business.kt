@@ -5,7 +5,7 @@ import java.math.RoundingMode
 import java.time.LocalDate
 import java.time.YearMonth
 
-// PJ (decisão 8 em docs/dominio.md). A conta tem uma moeda principal; imposto e INSS nascem em real.
+// PJ (decisão 10 em docs/dominio.md). A conta tem uma moeda principal; imposto e INSS nascem em real.
 // Valores em centavos (Long). Cotação = reais por 1 unidade da moeda, em décimos de milésimo (6,0500 = 60.500).
 
 const val RATE_SCALE = 10_000L

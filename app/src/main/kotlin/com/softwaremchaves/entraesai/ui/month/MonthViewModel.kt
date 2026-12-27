@@ -67,6 +67,10 @@ class MonthViewModel(
     selectedMonth: Flow<YearMonth>,
 ) : ViewModel() {
 
+    /** Conflitos resolvidos pelo sync que ainda não foram vistos (banner no topo). */
+    val conflictCount: StateFlow<Int> = repository.unresolvedConflictCount
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
     val state: StateFlow<MonthUiState?> = selectedMonth
         .flatMapLatest { repository.monthState(it).filterNotNull() }
         .map(::toUiState)

@@ -69,7 +69,13 @@ import com.softwaremchaves.entraesai.ui.plan.PlanScreen
 import com.softwaremchaves.entraesai.ui.plan.PlanViewModel
 import com.softwaremchaves.entraesai.ui.projection.ProjectionScreen
 import com.softwaremchaves.entraesai.ui.projection.ProjectionViewModel
+import com.softwaremchaves.entraesai.ui.sync.ConflictsScreen
+import com.softwaremchaves.entraesai.ui.sync.ConflictsViewModel
+import com.softwaremchaves.entraesai.ui.sync.SharingScreen
+import com.softwaremchaves.entraesai.ui.sync.SharingViewModel
 import com.softwaremchaves.entraesai.ui.theme.AppTheme
+import com.softwaremchaves.entraesai.data.sync.SyncEngine
+import com.softwaremchaves.entraesai.data.sync.SyncScheduler
 import kotlin.reflect.KClass
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.serialization.Serializable
@@ -80,18 +86,33 @@ import kotlinx.serialization.Serializable
 @Serializable data class AddRoute(val installment: Boolean = false)
 @Serializable object ProjectionRoute
 @Serializable object PlanRoute
+@Serializable object SharingRoute
+@Serializable object ConflictsRoute
 
-private data class Tab(val route: Any, val routeClass: KClass<*>, val label: String, val icon: ImageVector)
+/** [alsoRoutes]: telas abertas a partir da aba, que mantêm a aba destacada. */
+private data class Tab(
+    val route: Any,
+    val routeClass: KClass<*>,
+    val label: String,
+    val icon: ImageVector,
+    val alsoRoutes: List<KClass<*>> = emptyList(),
+)
 
 private val TABS = listOf(
-    Tab(MonthRoute, MonthRoute::class, "Mês", AppIcons.Month),
+    Tab(MonthRoute, MonthRoute::class, "Mês", AppIcons.Month, listOf(ConflictsRoute::class)),
     Tab(AddRoute(), AddRoute::class, "Lançar", AppIcons.Add),
     Tab(ProjectionRoute, ProjectionRoute::class, "Projeção", AppIcons.Projection),
-    Tab(PlanRoute, PlanRoute::class, "Plano", AppIcons.Plan),
+    Tab(PlanRoute, PlanRoute::class, "Plano", AppIcons.Plan, listOf(SharingRoute::class)),
 )
 
 @Composable
-fun AppShell(repository: BudgetRepository, businessRepository: BusinessRepository, prefs: UiPrefs) {
+fun AppShell(
+    repository: BudgetRepository,
+    businessRepository: BusinessRepository,
+    prefs: UiPrefs,
+    syncEngine: SyncEngine,
+    syncScheduler: SyncScheduler,
+) {
     val c = AppTheme.colors
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
@@ -103,6 +124,9 @@ fun AppShell(repository: BudgetRepository, businessRepository: BusinessRepositor
     val selectedMonth = shell.personalMonth.filterNotNull()
     val businessMonth = shell.businessMonth.filterNotNull()
     val profiles = @Composable { ProfilesCard(businessEnabled, shell::setBusinessEnabled) }
+    val planBadge by shell.planBadge.collectAsStateWithLifecycle()
+    // Compartilhamento: no nível da Activity, para o código de recuperação não se perder ao navegar entre as telas.
+    val sharing = viewModel { SharingViewModel(syncEngine, syncScheduler) }
 
     fun go(route: Any) = nav.navigate(route) {
         // Comportamento padrão de abas: não empilha telas e guarda o estado de cada aba.
@@ -125,7 +149,7 @@ fun AppShell(repository: BudgetRepository, businessRepository: BusinessRepositor
                 HorizontalDivider(color = c.line, thickness = 1.dp)
                 Row(Modifier.fillMaxWidth().height(62.dp)) {
                     TABS.forEach { tab ->
-                        val current = entry?.destination?.hasRoute(tab.routeClass) == true
+                        val current = (listOf(tab.routeClass) + tab.alsoRoutes).any { entry?.destination?.hasRoute(it) == true }
                         val color = if (current) c.accent else c.muted
                         Column(
                             Modifier.weight(1f).height(62.dp)
@@ -134,7 +158,15 @@ fun AppShell(repository: BudgetRepository, businessRepository: BusinessRepositor
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
                         ) {
-                            Icon(tab.icon, null, Modifier.size(22.dp), tint = color)
+                            Box {
+                                Icon(tab.icon, null, Modifier.size(22.dp), tint = color)
+                                if (tab.route == PlanRoute && planBadge) {
+                                    Box(
+                                        Modifier.align(Alignment.TopEnd).size(9.dp).clip(CircleShape).background(c.bad)
+                                            .semantics { contentDescription = "Propostas pendentes" },
+                                    )
+                                }
+                            }
                             Text(tab.label, fontSize = 12.sp, color = color, fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal)
                         }
                     }
@@ -162,6 +194,7 @@ fun AppShell(repository: BudgetRepository, businessRepository: BusinessRepositor
                         viewModel { MonthViewModel(repository, prefs, selectedMonth) },
                         onAddInstallment = { go(AddRoute(installment = true)) },
                         onGoToPlan = { go(PlanRoute) },
+                        onOpenConflicts = { nav.navigate(ConflictsRoute) { launchSingleTop = true } },
                         contentPadding = content,
                     )
                 }
@@ -185,8 +218,21 @@ fun AppShell(repository: BudgetRepository, businessRepository: BusinessRepositor
                 if (showBusiness) {
                     BusinessPlanScreen(viewModel { BusinessPlanViewModel(businessRepository, businessMonth) }, backup, profiles, content)
                 } else {
-                    PlanScreen(viewModel { PlanViewModel(repository, selectedMonth) }, backup, profiles, content)
+                    PlanScreen(
+                        viewModel { PlanViewModel(repository, selectedMonth) },
+                        backup,
+                        profiles,
+                        sharing,
+                        onOpenSharing = { nav.navigate(SharingRoute) { launchSingleTop = true } },
+                        contentPadding = content,
+                    )
                 }
+            }
+            composable<SharingRoute> {
+                SharingScreen(sharing, viewModel { BackupViewModel(repository) }, onBack = { nav.popBackStack() }, contentPadding = content)
+            }
+            composable<ConflictsRoute> {
+                ConflictsScreen(viewModel { ConflictsViewModel(repository) }, onBack = { nav.popBackStack() }, contentPadding = content)
             }
         }
     }

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Placa rosa-choque com um "D" de debug, dentro da área segura do ícone adaptativo (66dp no centro). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FF1493" android:strokeColor="#FFFFFF" android:strokeWidth="2.5"
+        android:pathData="M30,26 H78 A6,6 0 0 1 84,32 V76 A6,6 0 0 1 78,82 H30 A6,6 0 0 1 24,76 V32 A6,6 0 0 1 30,26 Z" />
+    <path android:fillColor="#FFFFFF" android:fillType="evenOdd"
+        android:pathData="M39,36 H53 A18,18 0 0 1 53,72 H39 Z M46,43 V65 H53 A11,11 0 0 0 53,43 Z" />
+</vector>

@@ -22,6 +22,8 @@ data class MonthResult(
     /** Capital de giro usado (lançamentos em dinheiro fora do Desfrute). Só informativo. */
     val cashSpent: Long,
     val leisureSpent: Long,
+    /** Reembolsáveis lançados no mês (quanto cobrar). Fora de todas as contas. */
+    val reimbursableSpent: Long = 0,
     val freeMargin: Long,
 )
 
@@ -59,12 +61,13 @@ fun calculateMonth(plan: Plan, openMonth: MonthData, offset: Int = 0): MonthResu
 
     val expenses = if (realized) openMonth.monthExpenses else emptyList()
     val variables = if (realized) {
-        expenses.filter { it.method == PaymentMethod.CARD && !it.isLeisure }.sumOf { it.amount }
+        expenses.filter { it.method == PaymentMethod.CARD && it.countsInBudget }.sumOf { it.amount }
     } else {
-        plan.variableCategories.sumOf { it.planned }
+        plan.variableCategories.filter { !it.isReimbursable }.sumOf { it.planned }
     }
-    val cashSpent = expenses.filter { it.method == PaymentMethod.CASH && !it.isLeisure }.sumOf { it.amount }
+    val cashSpent = expenses.filter { it.method == PaymentMethod.CASH && it.countsInBudget }.sumOf { it.amount }
     val leisureSpent = expenses.filter { it.isLeisure }.sumOf { it.amount }
+    val reimbursableSpent = expenses.filter { it.isReimbursable }.sumOf { it.amount }
 
     return MonthResult(
         month = month,
@@ -82,6 +85,7 @@ fun calculateMonth(plan: Plan, openMonth: MonthData, offset: Int = 0): MonthResu
         variables = variables,
         cashSpent = cashSpent,
         leisureSpent = leisureSpent,
+        reimbursableSpent = reimbursableSpent,
         freeMargin = spendable - variables,
     )
 }
@@ -134,5 +138,6 @@ fun cardUsage(result: MonthResult): CardUsage {
 /** "Usar gastos deste mês como previsto": o previsto de cada categoria passa a ser o gasto do mês aberto. */
 fun useActualAsPlanned(plan: Plan, openMonth: MonthData): Plan {
     val spent = variableSpending(plan, openMonth).associate { it.category.id to it.spent }
-    return plan.copy(variableCategories = plan.variableCategories.map { it.copy(planned = spent[it.id] ?: 0) })
+    // Reembolsáveis fica com previsto 0: não entra na conta.
+    return plan.copy(variableCategories = plan.variableCategories.map { if (it.isReimbursable) it else it.copy(planned = spent[it.id] ?: 0) })
 }

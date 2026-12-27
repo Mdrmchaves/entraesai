@@ -2,16 +2,16 @@
   "formatVersion": 1,
   "database": {
     "version": 4,
-    "identityHash": "5f7284a5aac0041afcb665e166beefb5",
+    "identityHash": "8d98f0c7e86f76a27406fb71906f614a",
     "entities": [
       {
         "tableName": "plan_settings",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `plannedIncomeName` TEXT NOT NULL, `plannedIncome` INTEGER NOT NULL, `offeringBasisPointsOfIncome` INTEGER NOT NULL, `savings` INTEGER NOT NULL, `leisure` INTEGER NOT NULL, `cashReserve` INTEGER NOT NULL, `closingDay` INTEGER, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`scope` TEXT NOT NULL, `plannedIncomeName` TEXT NOT NULL, `plannedIncome` INTEGER NOT NULL, `offeringBasisPointsOfIncome` INTEGER NOT NULL, `savings` INTEGER NOT NULL, `leisure` INTEGER NOT NULL, `cashReserve` INTEGER NOT NULL, `closingDay` INTEGER, `hlc` TEXT NOT NULL, `baseHlc` TEXT, `deleted` INTEGER NOT NULL DEFAULT 0, `dirty` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`scope`))",
         "fields": [
           {
-            "fieldPath": "id",
-            "columnName": "id",
-            "affinity": "INTEGER",
+            "fieldPath": "scope",
+            "columnName": "scope",
+            "affinity": "TEXT",
             "notNull": true
           },
           {
@@ -54,19 +54,50 @@
             "fieldPath": "closingDay",
             "columnName": "closingDay",
             "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "sync.hlc",
+            "columnName": "hlc",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sync.baseHlc",
+            "columnName": "baseHlc",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "sync.deleted",
+            "columnName": "deleted",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "sync.dirty",
+            "columnName": "dirty",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
           }
         ],
         "primaryKey": {
           "autoGenerate": false,
           "columnNames": [
-            "id"
+            "scope"
           ]
         }
       },
       {
         "tableName": "bank_fixed_cost",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `amount` INTEGER NOT NULL, `day` INTEGER, `position` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`scope` TEXT NOT NULL, `id` TEXT NOT NULL, `name` TEXT NOT NULL, `amount` INTEGER NOT NULL, `day` INTEGER, `position` INTEGER NOT NULL, `hlc` TEXT NOT NULL, `baseHlc` TEXT, `deleted` INTEGER NOT NULL DEFAULT 0, `dirty` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`scope`, `id`))",
         "fields": [
+          {
+            "fieldPath": "scope",
+            "columnName": "scope",
+            "affinity": "TEXT",
+            "notNull": true
+          },
           {
             "fieldPath": "id",
             "columnName": "id",
@@ -95,19 +126,51 @@
             "columnName": "position",
             "affinity": "INTEGER",
             "notNull": true
+          },
+          {
+            "fieldPath": "sync.hlc",
+            "columnName": "hlc",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sync.baseHlc",
+            "columnName": "baseHlc",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "sync.deleted",
+            "columnName": "deleted",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "sync.dirty",
+            "columnName": "dirty",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
           }
         ],
         "primaryKey": {
           "autoGenerate": false,
           "columnNames": [
+            "scope",
             "id"
           ]
         }
       },
       {
         "tableName": "card_fixed_cost",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `amount` INTEGER NOT NULL, `position` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`scope` TEXT NOT NULL, `id` TEXT NOT NULL, `name` TEXT NOT NULL, `amount` INTEGER NOT NULL, `position` INTEGER NOT NULL, `hlc` TEXT NOT NULL, `baseHlc` TEXT, `deleted` INTEGER NOT NULL DEFAULT 0, `dirty` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`scope`, `id`))",
         "fields": [
+          {
+            "fieldPath": "scope",
+            "columnName": "scope",
+            "affinity": "TEXT",
+            "notNull": true
+          },
           {
             "fieldPath": "id",
             "columnName": "id",
@@ -131,19 +194,51 @@
             "columnName": "position",
             "affinity": "INTEGER",
             "notNull": true
+          },
+          {
+            "fieldPath": "sync.hlc",
+            "columnName": "hlc",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sync.baseHlc",
+            "columnName": "baseHlc",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "sync.deleted",
+            "columnName": "deleted",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "sync.dirty",
+            "columnName": "dirty",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
           }
         ],
         "primaryKey": {
           "autoGenerate": false,
           "columnNames": [
+            "scope",
             "id"
           ]
         }
       },
       {
         "tableName": "installment",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `amount` INTEGER NOT NULL, `firstMonth` TEXT NOT NULL, `totalCount` INTEGER, `position` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`scope` TEXT NOT NULL, `id` TEXT NOT NULL, `name` TEXT NOT NULL, `amount` INTEGER NOT NULL, `firstMonth` TEXT NOT NULL, `totalCount` INTEGER, `position` INTEGER NOT NULL, `hlc` TEXT NOT NULL, `baseHlc` TEXT, `deleted` INTEGER NOT NULL DEFAULT 0, `dirty` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`scope`, `id`))",
         "fields": [
+          {
+            "fieldPath": "scope",
+            "columnName": "scope",
+            "affinity": "TEXT",
+            "notNull": true
+          },
           {
             "fieldPath": "id",
             "columnName": "id",
@@ -178,19 +273,51 @@
             "columnName": "position",
             "affinity": "INTEGER",
             "notNull": true
+          },
+          {
+            "fieldPath": "sync.hlc",
+            "columnName": "hlc",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sync.baseHlc",
+            "columnName": "baseHlc",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "sync.deleted",
+            "columnName": "deleted",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "sync.dirty",
+            "columnName": "dirty",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
           }
         ],
         "primaryKey": {
           "autoGenerate": false,
           "columnNames": [
+            "scope",
             "id"
           ]
         }
       },
       {
         "tableName": "variable_category",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `planned` INTEGER NOT NULL, `position` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`scope` TEXT NOT NULL, `id` TEXT NOT NULL, `name` TEXT NOT NULL, `planned` INTEGER NOT NULL, `position` INTEGER NOT NULL, `hlc` TEXT NOT NULL, `baseHlc` TEXT, `deleted` INTEGER NOT NULL DEFAULT 0, `dirty` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`scope`, `id`))",
         "fields": [
+          {
+            "fieldPath": "scope",
+            "columnName": "scope",
+            "affinity": "TEXT",
+            "notNull": true
+          },
           {
             "fieldPath": "id",
             "columnName": "id",
@@ -214,18 +341,44 @@
             "columnName": "position",
             "affinity": "INTEGER",
             "notNull": true
+          },
+          {
+            "fieldPath": "sync.hlc",
+            "columnName": "hlc",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sync.baseHlc",
+            "columnName": "baseHlc",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "sync.deleted",
+            "columnName": "deleted",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "sync.dirty",
+            "columnName": "dirty",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
           }
         ],
         "primaryKey": {
           "autoGenerate": false,
           "columnNames": [
+            "scope",
             "id"
           ]
         }
       },
       {
         "tableName": "income_entry",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `amount` INTEGER NOT NULL, `date` TEXT NOT NULL, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `amount` INTEGER NOT NULL, `date` TEXT NOT NULL, `hlc` TEXT NOT NULL, `baseHlc` TEXT, `deleted` INTEGER NOT NULL DEFAULT 0, `dirty` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -250,6 +403,31 @@
             "columnName": "date",
             "affinity": "TEXT",
             "notNull": true
+          },
+          {
+            "fieldPath": "sync.hlc",
+            "columnName": "hlc",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sync.baseHlc",
+            "columnName": "baseHlc",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "sync.deleted",
+            "columnName": "deleted",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "sync.dirty",
+            "columnName": "dirty",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
           }
         ],
         "primaryKey": {
@@ -272,7 +450,7 @@
       },
       {
         "tableName": "expense",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `amount` INTEGER NOT NULL, `date` TEXT NOT NULL, `categoryId` TEXT NOT NULL, `method` TEXT NOT NULL, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `amount` INTEGER NOT NULL, `date` TEXT NOT NULL, `categoryId` TEXT NOT NULL, `method` TEXT NOT NULL, `hlc` TEXT NOT NULL, `baseHlc` TEXT, `deleted` INTEGER NOT NULL DEFAULT 0, `dirty` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -309,6 +487,31 @@
             "columnName": "method",
             "affinity": "TEXT",
             "notNull": true
+          },
+          {
+            "fieldPath": "sync.hlc",
+            "columnName": "hlc",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sync.baseHlc",
+            "columnName": "baseHlc",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "sync.deleted",
+            "columnName": "deleted",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "sync.dirty",
+            "columnName": "dirty",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
           }
         ],
         "primaryKey": {
@@ -331,7 +534,7 @@
       },
       {
         "tableName": "bill_payment",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`month` TEXT NOT NULL, `fixedCostId` TEXT NOT NULL, `amount` INTEGER NOT NULL, `date` TEXT NOT NULL, PRIMARY KEY(`month`, `fixedCostId`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`month` TEXT NOT NULL, `fixedCostId` TEXT NOT NULL, `amount` INTEGER NOT NULL, `date` TEXT NOT NULL, `hlc` TEXT NOT NULL, `baseHlc` TEXT, `deleted` INTEGER NOT NULL DEFAULT 0, `dirty` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`month`, `fixedCostId`))",
         "fields": [
           {
             "fieldPath": "month",
@@ -356,6 +559,31 @@
             "columnName": "date",
             "affinity": "TEXT",
             "notNull": true
+          },
+          {
+            "fieldPath": "sync.hlc",
+            "columnName": "hlc",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sync.baseHlc",
+            "columnName": "baseHlc",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "sync.deleted",
+            "columnName": "deleted",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "sync.dirty",
+            "columnName": "dirty",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
           }
         ],
         "primaryKey": {
@@ -368,7 +596,7 @@
       },
       {
         "tableName": "bill_skip",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`month` TEXT NOT NULL, `fixedCostId` TEXT NOT NULL, PRIMARY KEY(`month`, `fixedCostId`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`month` TEXT NOT NULL, `fixedCostId` TEXT NOT NULL, `hlc` TEXT NOT NULL, `baseHlc` TEXT, `deleted` INTEGER NOT NULL DEFAULT 0, `dirty` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`month`, `fixedCostId`))",
         "fields": [
           {
             "fieldPath": "month",
@@ -381,6 +609,31 @@
             "columnName": "fixedCostId",
             "affinity": "TEXT",
             "notNull": true
+          },
+          {
+            "fieldPath": "sync.hlc",
+            "columnName": "hlc",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sync.baseHlc",
+            "columnName": "baseHlc",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "sync.deleted",
+            "columnName": "deleted",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "sync.dirty",
+            "columnName": "dirty",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
           }
         ],
         "primaryKey": {
@@ -393,7 +646,7 @@
       },
       {
         "tableName": "allocation_mark",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`month` TEXT NOT NULL, `kind` TEXT NOT NULL, PRIMARY KEY(`month`, `kind`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`month` TEXT NOT NULL, `kind` TEXT NOT NULL, `hlc` TEXT NOT NULL, `baseHlc` TEXT, `deleted` INTEGER NOT NULL DEFAULT 0, `dirty` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`month`, `kind`))",
         "fields": [
           {
             "fieldPath": "month",
@@ -406,6 +659,31 @@
             "columnName": "kind",
             "affinity": "TEXT",
             "notNull": true
+          },
+          {
+            "fieldPath": "sync.hlc",
+            "columnName": "hlc",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sync.baseHlc",
+            "columnName": "baseHlc",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "sync.deleted",
+            "columnName": "deleted",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "sync.dirty",
+            "columnName": "dirty",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
           }
         ],
         "primaryKey": {
@@ -418,7 +696,7 @@
       },
       {
         "tableName": "month_status",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`month` TEXT NOT NULL, `incomeComplete` INTEGER NOT NULL, PRIMARY KEY(`month`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`month` TEXT NOT NULL, `incomeComplete` INTEGER NOT NULL, `hlc` TEXT NOT NULL, `baseHlc` TEXT, `deleted` INTEGER NOT NULL DEFAULT 0, `dirty` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`month`))",
         "fields": [
           {
             "fieldPath": "month",
@@ -431,6 +709,31 @@
             "columnName": "incomeComplete",
             "affinity": "INTEGER",
             "notNull": true
+          },
+          {
+            "fieldPath": "sync.hlc",
+            "columnName": "hlc",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sync.baseHlc",
+            "columnName": "baseHlc",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "sync.deleted",
+            "columnName": "deleted",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "sync.dirty",
+            "columnName": "dirty",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
           }
         ],
         "primaryKey": {
@@ -442,7 +745,7 @@
       },
       {
         "tableName": "closed_month",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`month` TEXT NOT NULL, `planJson` TEXT NOT NULL, `closedAtEpochMillis` INTEGER NOT NULL, PRIMARY KEY(`month`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`month` TEXT NOT NULL, `closedAtEpochMillis` INTEGER NOT NULL, `hlc` TEXT NOT NULL, `baseHlc` TEXT, `deleted` INTEGER NOT NULL DEFAULT 0, `dirty` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`month`))",
         "fields": [
           {
             "fieldPath": "month",
@@ -451,16 +754,35 @@
             "notNull": true
           },
           {
-            "fieldPath": "planJson",
-            "columnName": "planJson",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
             "fieldPath": "closedAtEpochMillis",
             "columnName": "closedAtEpochMillis",
             "affinity": "INTEGER",
             "notNull": true
+          },
+          {
+            "fieldPath": "sync.hlc",
+            "columnName": "hlc",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sync.baseHlc",
+            "columnName": "baseHlc",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "sync.deleted",
+            "columnName": "deleted",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "sync.dirty",
+            "columnName": "dirty",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
           }
         ],
         "primaryKey": {
@@ -495,8 +817,8 @@
         }
       },
       {
-        "tableName": "business_settings",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `enabled` INTEGER NOT NULL, `openMonth` TEXT NOT NULL, `openingCash` INTEGER NOT NULL, `currency` TEXT NOT NULL, `plannedIncome` INTEGER NOT NULL, `plannedRate` INTEGER NOT NULL, `taxBasisPointsOfNotes` INTEGER NOT NULL, `grossProLabore` INTEGER NOT NULL, `inssBasisPointsOfProLabore` INTEGER NOT NULL, `titheEnabled` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "tableName": "sync_state",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `deviceId` TEXT NOT NULL, `lastHlc` TEXT NOT NULL, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -505,63 +827,15 @@
             "notNull": true
           },
           {
-            "fieldPath": "enabled",
-            "columnName": "enabled",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "openMonth",
-            "columnName": "openMonth",
+            "fieldPath": "deviceId",
+            "columnName": "deviceId",
             "affinity": "TEXT",
             "notNull": true
           },
           {
-            "fieldPath": "openingCash",
-            "columnName": "openingCash",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "currency",
-            "columnName": "currency",
+            "fieldPath": "lastHlc",
+            "columnName": "lastHlc",
             "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "plannedIncome",
-            "columnName": "plannedIncome",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "plannedRate",
-            "columnName": "plannedRate",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "taxBasisPointsOfNotes",
-            "columnName": "taxBasisPointsOfNotes",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "grossProLabore",
-            "columnName": "grossProLabore",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "inssBasisPointsOfProLabore",
-            "columnName": "inssBasisPointsOfProLabore",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "titheEnabled",
-            "columnName": "titheEnabled",
-            "affinity": "INTEGER",
             "notNull": true
           }
         ],
@@ -573,264 +847,263 @@
         }
       },
       {
-        "tableName": "business_cost",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `amount` INTEGER NOT NULL, `inBrl` INTEGER NOT NULL, `day` INTEGER, `elective` INTEGER NOT NULL, `position` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "tableName": "proposal",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`key` TEXT NOT NULL, `targetKey` TEXT NOT NULL, `proposerDeviceId` TEXT NOT NULL, `proposerName` TEXT NOT NULL, `proposalBaseHlc` TEXT, `proposalDeleted` INTEGER NOT NULL, `payload` TEXT, `status` TEXT NOT NULL, `hlc` TEXT NOT NULL, `baseHlc` TEXT, `deleted` INTEGER NOT NULL DEFAULT 0, `dirty` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`key`))",
+        "fields": [
+          {
+            "fieldPath": "key",
+            "columnName": "key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "targetKey",
+            "columnName": "targetKey",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "proposerDeviceId",
+            "columnName": "proposerDeviceId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "proposerName",
+            "columnName": "proposerName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "proposalBaseHlc",
+            "columnName": "proposalBaseHlc",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "proposalDeleted",
+            "columnName": "proposalDeleted",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "payload",
+            "columnName": "payload",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "status",
+            "columnName": "status",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sync.hlc",
+            "columnName": "hlc",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sync.baseHlc",
+            "columnName": "baseHlc",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "sync.deleted",
+            "columnName": "deleted",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "sync.dirty",
+            "columnName": "dirty",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "key"
+          ]
+        }
+      },
+      {
+        "tableName": "conflict_notice",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`key` TEXT NOT NULL, `recordKey` TEXT NOT NULL, `kind` TEXT NOT NULL, `winnerHlc` TEXT NOT NULL, `winnerDeleted` INTEGER NOT NULL, `winnerPayload` TEXT, `loserHlc` TEXT NOT NULL, `loserDeleted` INTEGER NOT NULL, `loserPayload` TEXT, `resolved` INTEGER NOT NULL, `hlc` TEXT NOT NULL, `baseHlc` TEXT, `deleted` INTEGER NOT NULL DEFAULT 0, `dirty` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`key`))",
+        "fields": [
+          {
+            "fieldPath": "key",
+            "columnName": "key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "recordKey",
+            "columnName": "recordKey",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "kind",
+            "columnName": "kind",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "winnerHlc",
+            "columnName": "winnerHlc",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "winnerDeleted",
+            "columnName": "winnerDeleted",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "winnerPayload",
+            "columnName": "winnerPayload",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "loserHlc",
+            "columnName": "loserHlc",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "loserDeleted",
+            "columnName": "loserDeleted",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "loserPayload",
+            "columnName": "loserPayload",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "resolved",
+            "columnName": "resolved",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sync.hlc",
+            "columnName": "hlc",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sync.baseHlc",
+            "columnName": "baseHlc",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "sync.deleted",
+            "columnName": "deleted",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "sync.dirty",
+            "columnName": "dirty",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "key"
+          ]
+        }
+      },
+      {
+        "tableName": "sync_account",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `serverUrl` TEXT NOT NULL, `budgetId` TEXT NOT NULL, `deviceId` TEXT NOT NULL, `deviceName` TEXT NOT NULL, `role` TEXT NOT NULL, `sealedToken` TEXT NOT NULL, `sealedKey` TEXT NOT NULL, `lastSeq` INTEGER NOT NULL, `lastSyncAtMillis` INTEGER, `lastError` TEXT, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
             "columnName": "id",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "name",
-            "columnName": "name",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "amount",
-            "columnName": "amount",
             "affinity": "INTEGER",
             "notNull": true
           },
           {
-            "fieldPath": "inBrl",
-            "columnName": "inBrl",
+            "fieldPath": "serverUrl",
+            "columnName": "serverUrl",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "budgetId",
+            "columnName": "budgetId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "deviceId",
+            "columnName": "deviceId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "deviceName",
+            "columnName": "deviceName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "role",
+            "columnName": "role",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sealedToken",
+            "columnName": "sealedToken",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sealedKey",
+            "columnName": "sealedKey",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastSeq",
+            "columnName": "lastSeq",
             "affinity": "INTEGER",
             "notNull": true
           },
           {
-            "fieldPath": "day",
-            "columnName": "day",
+            "fieldPath": "lastSyncAtMillis",
+            "columnName": "lastSyncAtMillis",
             "affinity": "INTEGER"
           },
           {
-            "fieldPath": "elective",
-            "columnName": "elective",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "position",
-            "columnName": "position",
-            "affinity": "INTEGER",
-            "notNull": true
+            "fieldPath": "lastError",
+            "columnName": "lastError",
+            "affinity": "TEXT"
           }
         ],
         "primaryKey": {
           "autoGenerate": false,
           "columnNames": [
             "id"
-          ]
-        }
-      },
-      {
-        "tableName": "business_income_entry",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `amount` INTEGER NOT NULL, `noteRate` INTEGER NOT NULL, `date` TEXT NOT NULL, PRIMARY KEY(`id`))",
-        "fields": [
-          {
-            "fieldPath": "id",
-            "columnName": "id",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "name",
-            "columnName": "name",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "amount",
-            "columnName": "amount",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "noteRate",
-            "columnName": "noteRate",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "date",
-            "columnName": "date",
-            "affinity": "TEXT",
-            "notNull": true
-          }
-        ],
-        "primaryKey": {
-          "autoGenerate": false,
-          "columnNames": [
-            "id"
-          ]
-        },
-        "indices": [
-          {
-            "name": "index_business_income_entry_date",
-            "unique": false,
-            "columnNames": [
-              "date"
-            ],
-            "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_business_income_entry_date` ON `${TABLE_NAME}` (`date`)"
-          }
-        ]
-      },
-      {
-        "tableName": "business_withdrawal",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `amount` INTEGER NOT NULL, `brlAmount` INTEGER NOT NULL, `date` TEXT NOT NULL, PRIMARY KEY(`id`))",
-        "fields": [
-          {
-            "fieldPath": "id",
-            "columnName": "id",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "name",
-            "columnName": "name",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "amount",
-            "columnName": "amount",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "brlAmount",
-            "columnName": "brlAmount",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "date",
-            "columnName": "date",
-            "affinity": "TEXT",
-            "notNull": true
-          }
-        ],
-        "primaryKey": {
-          "autoGenerate": false,
-          "columnNames": [
-            "id"
-          ]
-        },
-        "indices": [
-          {
-            "name": "index_business_withdrawal_date",
-            "unique": false,
-            "columnNames": [
-              "date"
-            ],
-            "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_business_withdrawal_date` ON `${TABLE_NAME}` (`date`)"
-          }
-        ]
-      },
-      {
-        "tableName": "business_payment",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`month` TEXT NOT NULL, `costId` TEXT NOT NULL, `amount` INTEGER NOT NULL, `brlAmount` INTEGER, `date` TEXT NOT NULL, PRIMARY KEY(`month`, `costId`))",
-        "fields": [
-          {
-            "fieldPath": "month",
-            "columnName": "month",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "costId",
-            "columnName": "costId",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "amount",
-            "columnName": "amount",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "brlAmount",
-            "columnName": "brlAmount",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "date",
-            "columnName": "date",
-            "affinity": "TEXT",
-            "notNull": true
-          }
-        ],
-        "primaryKey": {
-          "autoGenerate": false,
-          "columnNames": [
-            "month",
-            "costId"
-          ]
-        }
-      },
-      {
-        "tableName": "business_month_status",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`month` TEXT NOT NULL, `incomeComplete` INTEGER NOT NULL, PRIMARY KEY(`month`))",
-        "fields": [
-          {
-            "fieldPath": "month",
-            "columnName": "month",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "incomeComplete",
-            "columnName": "incomeComplete",
-            "affinity": "INTEGER",
-            "notNull": true
-          }
-        ],
-        "primaryKey": {
-          "autoGenerate": false,
-          "columnNames": [
-            "month"
-          ]
-        }
-      },
-      {
-        "tableName": "business_closed_month",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`month` TEXT NOT NULL, `planJson` TEXT NOT NULL, `closedAtEpochMillis` INTEGER NOT NULL, PRIMARY KEY(`month`))",
-        "fields": [
-          {
-            "fieldPath": "month",
-            "columnName": "month",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "planJson",
-            "columnName": "planJson",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "closedAtEpochMillis",
-            "columnName": "closedAtEpochMillis",
-            "affinity": "INTEGER",
-            "notNull": true
-          }
-        ],
-        "primaryKey": {
-          "autoGenerate": false,
-          "columnNames": [
-            "month"
           ]
         }
       }
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '5f7284a5aac0041afcb665e166beefb5')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '8d98f0c7e86f76a27406fb71906f614a')"
     ]
   }
 }

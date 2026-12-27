@@ -9,6 +9,9 @@ import java.time.temporal.ChronoUnit
 /** Id fixo da categoria especial Desfrute (não é variável e não entra em teto nem margem). */
 const val LEISURE_CATEGORY_ID = "leisure"
 
+/** Id fixo da categoria Reembolsáveis: aparece em "Variáveis no mês" (quanto cobrar), mas fica fora de todas as contas. */
+const val REIMBURSABLE_CATEGORY_ID = "reimbursable"
+
 /** Plano: vale para todos os meses (um snapshot dele congela um mês fechado). */
 data class Plan(
     val plannedIncomeName: String,
@@ -59,7 +62,9 @@ data class Installment(
     val lastMonth: YearMonth? get() = totalCount?.let { firstMonth.plusMonths(it - 1L) }
 }
 
-data class VariableCategory(val id: String, val name: String, val planned: Long = 0)
+data class VariableCategory(val id: String, val name: String, val planned: Long = 0) {
+    val isReimbursable: Boolean get() = id == REIMBURSABLE_CATEGORY_ID
+}
 
 enum class PaymentMethod { CARD, CASH }
 
@@ -74,6 +79,10 @@ data class Expense(
     val method: PaymentMethod,
 ) {
     val isLeisure: Boolean get() = categoryId == LEISURE_CATEGORY_ID
+    val isReimbursable: Boolean get() = categoryId == REIMBURSABLE_CATEGORY_ID
+
+    /** Desfrute e Reembolsáveis não entram no teto, na margem nem no capital de giro. */
+    val countsInBudget: Boolean get() = !isLeisure && !isReimbursable
 }
 
 /** Pagamento real de um fixo no extrato, por (mês, conta). */
