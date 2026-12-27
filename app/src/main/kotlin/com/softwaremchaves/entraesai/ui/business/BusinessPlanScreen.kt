@@ -124,6 +124,12 @@ fun BusinessPlanScreen(
                         "Vale até você marcar a receita do mês como completa, e para toda a Projeção. Com mais de um contrato, use a soma.",
                         Modifier.padding(top = 10.dp),
                     )
+                    if (plan.isForeign) {
+                        Muted(
+                            "A cotação prevista estima tudo que ainda não foi pago. Ela só muda quando você mudar aqui.",
+                            Modifier.padding(top = 6.dp),
+                        )
+                    }
                 }
             }
             if (content.isOpen) {

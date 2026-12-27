@@ -31,7 +31,6 @@ import com.softwaremchaves.entraesai.domain.INSS_ID
 import com.softwaremchaves.entraesai.domain.MonthPeriod
 import com.softwaremchaves.entraesai.domain.TAX_ID
 import com.softwaremchaves.entraesai.domain.TITHE_ID
-import com.softwaremchaves.entraesai.domain.referenceRate
 import com.softwaremchaves.entraesai.domain.rollover
 import com.softwaremchaves.entraesai.domain.withCurrency
 import java.time.Instant
@@ -250,14 +249,12 @@ class BusinessRepository(db: AppDatabase, onLocalChange: () -> Unit = {}) : Sync
                     "Troque a moeda num mês sem lançamentos: o mês aberto já tem entradas, retiradas ou pagamentos.",
                 )
             }
-            // Mês sem lançamentos: a cotação de referência é a prevista.
-            val rate = referenceRate(plan, BusinessMonthData(open))
             val hasForeignValues = plan.plannedIncome > 0 ||
                 (plan.operationalCosts + plan.electiveCosts).any { !it.inBrl && it.amount > 0 }
-            if (rate <= 0 && plan.isForeign && new == BusinessCurrency.BRL && hasForeignValues) {
+            if (plan.isForeign && plan.plannedRate <= 0 && new == BusinessCurrency.BRL && hasForeignValues) {
                 throw NotEditableException("Informe a cotação prevista antes de trocar para real: ela converte os valores.")
             }
-            writePlan(SCOPE_CURRENT, plan.withCurrency(new, rate), edit, openingCash = 0)
+            writePlan(SCOPE_CURRENT, plan.withCurrency(new), edit, openingCash = 0)
         }
     }
 

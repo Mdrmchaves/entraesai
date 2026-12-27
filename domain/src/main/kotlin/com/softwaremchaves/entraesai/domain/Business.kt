@@ -30,9 +30,9 @@ data class BusinessPlan(
     val currency: BusinessCurrency = BusinessCurrency.EUR,
     /** Soma prevista das entradas do mês, na moeda principal. */
     val plannedIncome: Long = 0,
-    /** Cotação prevista; ignorada em conta em real. 0 = ainda não informada. */
+    /** Cotação prevista; ignorada em conta em real. 0 = ainda não informada. Só muda quando o usuário muda. */
     val plannedRate: Long = 0,
-    /** Alíquota efetiva sobre o total das notas em real (391 = 3,91%). */
+    /** Alíquota efetiva sobre o total das notas em real (600 = 6%). */
     val taxBasisPointsOfNotes: Int = 0,
     /** Pró-labore bruto, em real. */
     val grossProLabore: Long = 0,
@@ -43,6 +43,12 @@ data class BusinessPlan(
     val electiveCosts: List<BusinessCost> = emptyList(),
 ) {
     val isForeign: Boolean get() = currency != BusinessCurrency.BRL
+
+    /**
+     * Cotação de toda estimativa: sempre a prevista. As cotações de notas, retiradas e pagamentos valem só para eles,
+     * então registrar um não muda o valor dos outros.
+     */
+    val estimateRate: Long get() = if (isForeign) plannedRate else RATE_SCALE
 }
 
 /** Entrada na moeda principal. [noteRate]: cotação da nota (RATE_SCALE em conta em real); só serve para o imposto. */
@@ -94,18 +100,21 @@ data class BusinessResult(
     val income: Long,
     /** Total das notas em real: base do imposto. */
     val notesBrl: Long,
-    /** Cotação usada para estimar o que ainda não foi pago ou convertido. 0 = desconhecida. */
-    val referenceRate: Long,
-    /** Há custo em real sem cotação para converter: os totais estão incompletos. */
+    /** Há valor em real sem cotação prevista para converter: os totais estão incompletos. */
     val rateMissing: Boolean,
     val operational: List<BusinessItem>,
     val operationalTotal: Long,
+    /** Há conta em real sem pagar, ou imposto calculado sobre a receita prevista: o total ainda muda. */
+    val operationalEstimated: Boolean,
     val afterOperational: Long,
     /** Nulo com o dízimo desligado. */
     val tithe: BusinessItem?,
+    /** Dízimo sem pagar enquanto a receita não está completa ou falta pagar algum operacional. */
+    val titheEstimated: Boolean,
     val afterTithe: Long,
     val elective: List<BusinessItem>,
     val electiveTotal: Long,
+    val electiveEstimated: Boolean,
     /** Disponível para distribuir no mês, antes das retiradas. */
     val available: Long,
     val withdrawn: Long,
@@ -134,16 +143,6 @@ fun parseRate(text: String): Long {
 
 private fun share(amount: Long, basisPoints: Int): Long = Math.floorDiv(amount * basisPoints + 5_000, 10_000L)
 
-/** Última cotação informada no mês (na mesma data, conversão vence nota); sem nenhuma, a prevista. */
-fun referenceRate(plan: BusinessPlan, data: BusinessMonthData): Long {
-    if (!plan.isForeign) return RATE_SCALE
-    val notes = data.incomeEntries.map { it.date to it.noteRate }
-    val conversions = data.withdrawals.mapNotNull { w -> effectiveRate(w.brlAmount, w.amount)?.let { w.date to it } } +
-        data.payments.mapNotNull { p -> p.brlAmount?.let { effectiveRate(it, p.amount) }?.let { p.date to it } }
-    // maxBy devolve o primeiro dos empates: conversões vêm antes.
-    return (conversions + notes).filter { it.second > 0 }.maxByOrNull { it.first }?.second ?: plan.plannedRate
-}
-
 /**
  * Cascata do mês: entradas − operacionais (com imposto e INSS) − dízimo − eletivos = disponível.
  * Mês aberto usa a receita prevista até "receita completa" (com alguma entrada). Mês FECHADO usa sempre
@@ -151,20 +150,21 @@ fun referenceRate(plan: BusinessPlan, data: BusinessMonthData): Long {
  */
 fun calculateBusinessMonth(m: BusinessMonth): BusinessResult {
     val confirmed = !m.isOpen || (m.data.incomeComplete && m.data.incomeEntries.isNotEmpty())
-    return cascade(m.plan, m.data, confirmed, referenceRate(m.plan, m.data))
+    return cascade(m.plan, m.data, confirmed)
 }
 
-/** Mês futuro: só o plano, com a última cotação do mês aberto para os custos em real. */
-private fun plannedBusinessMonth(plan: BusinessPlan, month: YearMonth, rate: Long): BusinessResult =
-    cascade(plan, BusinessMonthData(month), confirmed = false, rate = rate)
+/** Mês futuro: só o plano. */
+private fun plannedBusinessMonth(plan: BusinessPlan, month: YearMonth): BusinessResult =
+    cascade(plan, BusinessMonthData(month), confirmed = false)
 
-private fun cascade(plan: BusinessPlan, data: BusinessMonthData, confirmed: Boolean, rate: Long): BusinessResult {
+private fun cascade(plan: BusinessPlan, data: BusinessMonthData, confirmed: Boolean): BusinessResult {
+    val rate = plan.estimateRate
     fun entryRate(r: Long) = if (plan.isForeign) r else RATE_SCALE
     val income = if (confirmed) data.incomeEntries.sumOf { it.amount } else plan.plannedIncome
     val notesBrl = if (confirmed) {
         data.incomeEntries.sumOf { accountToBrl(it.amount, entryRate(it.noteRate)) }
     } else {
-        accountToBrl(plan.plannedIncome, entryRate(plan.plannedRate))
+        accountToBrl(plan.plannedIncome, rate)
     }
 
     fun item(id: String, name: String, amount: Long, inBrl: Boolean, day: Int?): BusinessItem {
@@ -195,23 +195,26 @@ private fun cascade(plan: BusinessPlan, data: BusinessMonthData, confirmed: Bool
     val electiveTotal = elective.sumOf { it.effective }
     val available = afterTithe - electiveTotal
     val withdrawn = data.withdrawals.sumOf { it.amount }
+    fun BusinessItem.isPending() = payment == null && (brlAmount ?: amount) > 0
 
     return BusinessResult(
         month = data.month,
         incomeConfirmed = confirmed,
         income = income,
         notesBrl = notesBrl,
-        referenceRate = rate,
-        rateMissing = plan.isForeign &&
-            ((rate <= 0 && (operational + elective).any { it.payment == null && (it.brlAmount ?: 0) > 0 }) ||
-                (!confirmed && plan.plannedRate <= 0 && plan.plannedIncome > 0 && plan.taxBasisPointsOfNotes > 0)),
+        rateMissing = plan.isForeign && rate <= 0 &&
+            ((operational + elective).any { it.isPending() && it.brlAmount != null } ||
+                (!confirmed && plan.plannedIncome > 0 && plan.taxBasisPointsOfNotes > 0)),
         operational = operational,
         operationalTotal = operationalTotal,
+        operationalEstimated = operational.any { it.isPending() && (it.brlAmount != null || (it.id == TAX_ID && !confirmed)) },
         afterOperational = afterOperational,
         tithe = tithe,
+        titheEstimated = tithe != null && tithe.payment == null && (!confirmed || operational.any { it.isPending() }),
         afterTithe = afterTithe,
         elective = elective,
         electiveTotal = electiveTotal,
+        electiveEstimated = elective.any { it.isPending() && it.brlAmount != null },
         available = available,
         withdrawn = withdrawn,
         remaining = available - withdrawn,
@@ -237,11 +240,10 @@ data class BusinessTimelineRow(val month: YearMonth, val kind: TimelineKind, val
 /** Fechados na moeda atual, o aberto e os próximos, com [months] meses contando o aberto. */
 fun businessTimeline(books: BusinessBooks, months: Int = 12): List<BusinessTimelineRow> {
     val open = books.open
-    val openResult = calculateBusinessMonth(open)
     val results = books.sameCurrencyMonths().filterNot { it.isOpen }.map { TimelineKind.CLOSED to calculateBusinessMonth(it) } +
-        (TimelineKind.OPEN to openResult) +
+        (TimelineKind.OPEN to calculateBusinessMonth(open)) +
         (1 until months).map {
-            TimelineKind.PLANNED to plannedBusinessMonth(open.plan, open.month.plusMonths(it.toLong()), openResult.referenceRate)
+            TimelineKind.PLANNED to plannedBusinessMonth(open.plan, open.month.plusMonths(it.toLong()))
         }
     var cash = books.openingCash
     return results.map { (kind, r) ->
@@ -260,16 +262,16 @@ fun suggestedTaxBasisPoints(plan: BusinessPlan, result: BusinessResult): Int? {
 }
 
 /**
- * Troca a moeda principal. [rate] é a última cotação da moeda antiga. Para real, converte por ela.
+ * Troca a moeda principal. Para real, converte pela cotação prevista.
  * De real para outra moeda, os custos continuam em real e a receita prevista precisa ser informada de novo.
  * Entre moedas estrangeiras, os números ficam e o usuário revisa.
  */
-fun BusinessPlan.withCurrency(new: BusinessCurrency, rate: Long): BusinessPlan = when {
+fun BusinessPlan.withCurrency(new: BusinessCurrency): BusinessPlan = when {
     new == currency -> this
     new == BusinessCurrency.BRL -> {
-        fun BusinessCost.toBrl() = if (inBrl) this else copy(amount = accountToBrl(amount, rate), inBrl = true)
+        fun BusinessCost.toBrl() = if (inBrl) this else copy(amount = accountToBrl(amount, plannedRate), inBrl = true)
         copy(
-            currency = new, plannedIncome = accountToBrl(plannedIncome, rate), plannedRate = 0,
+            currency = new, plannedIncome = accountToBrl(plannedIncome, plannedRate), plannedRate = 0,
             operationalCosts = operationalCosts.map { it.toBrl() }, electiveCosts = electiveCosts.map { it.toBrl() },
         )
     }

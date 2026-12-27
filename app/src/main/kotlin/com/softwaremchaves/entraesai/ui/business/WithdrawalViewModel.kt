@@ -35,7 +35,7 @@ class WithdrawalViewModel(private val repository: BusinessRepository, selectedMo
 
     data class Content(
         val currency: BusinessCurrency,
-        val referenceRate: Long,
+        val plannedRate: Long,
         /** Ainda dá para distribuir do mês (nunca negativo). */
         val fromMonth: Long,
         /** Do mês mais o caixa; nulo se o caixa não é conhecido. */
@@ -61,7 +61,7 @@ class WithdrawalViewModel(private val repository: BusinessRepository, selectedMo
             val foreign = m.plan.isForeign
             Content(
                 currency = m.plan.currency,
-                referenceRate = r.referenceRate,
+                plannedRate = m.plan.plannedRate,
                 fromMonth = r.remaining.coerceAtLeast(0),
                 withCash = carriedCash(books, month)?.plus(r.remaining),
                 withdrawals = m.data.withdrawals.sortedByDescending { it.date }.map {

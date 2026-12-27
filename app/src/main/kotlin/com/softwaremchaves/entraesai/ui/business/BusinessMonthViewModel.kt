@@ -60,7 +60,7 @@ data class BusinessMonthUiState(
     /** Quanto falta quando nem o caixa cobre o mês; nulo se cobre. */
     val cashShortfall: Long?,
     val distributable: Long,
-    /** [distributable] em real na cotação de referência; nulo em conta em real ou sem cotação. */
+    /** [distributable] em real na cotação prevista; nulo em conta em real ou sem cotação. */
     val distributableBrl: Long?,
     /** Disponível do mês, nunca negativo. */
     val monthAvailable: Long,
@@ -129,7 +129,7 @@ class BusinessMonthViewModel(
             endCash = end,
             cashShortfall = end?.takeIf { r.remaining < 0 && it < 0 }?.let { -it },
             distributable = distributable,
-            distributableBrl = if (plan.isForeign && r.referenceRate > 0) accountToBrl(distributable, r.referenceRate) else null,
+            distributableBrl = if (plan.isForeign && plan.plannedRate > 0) accountToBrl(distributable, plan.plannedRate) else null,
             monthAvailable = available,
             withdrawnFraction = when {
                 available > 0 -> r.withdrawn.toFloat() / available

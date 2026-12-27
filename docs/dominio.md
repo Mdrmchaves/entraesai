@@ -32,7 +32,7 @@ Glossário da PJ (nomes reais do código, em Business.kt):
 | Receita completa | incomeComplete |
 | Entrada (nota) | BusinessIncomeEntry |
 | Cotação da nota | noteRate |
-| Cotação de referência | referenceRate |
+| Cotação das estimativas (a prevista) | estimateRate |
 | Alíquota do imposto sobre as notas | taxBasisPointsOfNotes |
 | Imposto | TAX_ID |
 | Pró-labore bruto | grossProLabore |
@@ -120,7 +120,7 @@ Cascata do mês (tudo na moeda da conta; imposto e INSS nascem em real):
 2. Notas em real: soma de cada entrada convertida pela cotação da própria nota.
 3. Imposto: alíquota × notas em real, arredondado meio para cima.
 4. INSS: alíquota × pró-labore bruto.
-5. Operacionais: imposto, INSS e custos operacionais. Cada item vale o pagamento do mês se foi pago; senão, o previsto. Imposto e INSS, em real, viram moeda da conta pela cotação de referência.
+5. Operacionais: imposto, INSS e custos operacionais. Cada item vale o pagamento do mês se foi pago; senão, o previsto. Imposto e INSS, em real, viram moeda da conta pela cotação prevista.
 6. Sobra após operacionais = receita − operacionais.
 7. Dízimo = 10% da sobra após operacionais (zero se ela for negativa), se ligado.
 8. Sobra após dízimo = sobra após operacionais − dízimo.
@@ -128,10 +128,16 @@ Cascata do mês (tudo na moeda da conta; imposto e INSS nascem em real):
 10. Disponível = sobra após dízimo − eletivos.
 11. Sobra do mês = disponível − retiradas do mês. Vai para o caixa; negativa sai do caixa.
 
-Cotação de referência (converte o que não foi pago e o que está em real):
+Cotação das estimativas (converte o que está em real e ainda não foi pago):
 - Conta em real: não há conversão.
-- Senão, a cotação mais recente informada no mês, entre as conversões (retiradas e pagamentos: valor em real ÷ valor da conta) e as cotações das notas. Na mesma data, conversão vence nota. Sem nenhuma, vale a cotação prevista do plano.
-- Se a referência for zero e houver custo em real sem pagamento, a tela avisa que falta a cotação e os totais ficam incompletos.
+- Senão, é sempre a cotação prevista do plano. Ela só muda quando você muda no Plano.
+- As outras cotações valem só para elas mesmas: a da nota, para a base do imposto daquela nota; a da retirada e a do pagamento, para o que saiu da conta naquela operação.
+- Limite conhecido: a prevista envelhece. Uma diferença de 3% na cotação muda 3% no que falta pagar, até você atualizar o Plano ou pagar a conta.
+- Se a prevista for zero e houver valor em real a converter, a tela avisa que falta a cotação e os totais ficam incompletos.
+
+Como a tela mostra (conta em moeda estrangeira):
+- Conta em real sem pagar: o valor em real é o principal, com "cerca de" na moeda da conta embaixo. Paga: o principal é o que saiu da conta, com o real e a cotação que saiu.
+- Totais ficam na moeda da conta. O dos operacionais leva "estimado" enquanto há conta em real sem pagar ou o imposto usa a receita prevista; o dos eletivos, enquanto há conta em real sem pagar; o do dízimo, enquanto ele não foi pago e a receita não está completa ou falta pagar algum operacional.
 
 Caixa:
 - Caixa que veio = caixa inicial + sobras de todos os meses anteriores da mesma moeda. Meses de outra moeda não entram.
@@ -139,7 +145,7 @@ Caixa:
 
 Linha do tempo (Projeção da PJ):
 - Os meses fechados da moeda atual, o mês aberto e os 11 seguintes, com o caixa acumulado a partir do caixa inicial.
-- Meses futuros usam o plano aberto e a cotação de referência do mês aberto, e supõem que você não distribui mais nada.
+- Meses futuros usam o plano aberto, com a cotação prevista dele, e supõem que você não distribui mais nada.
 - Meses fechados usam o próprio snapshot.
 
 Virada:
@@ -152,7 +158,7 @@ Ligar e desligar:
 
 Troca de moeda:
 - Só no mês aberto e só se ele não tem entradas, retiradas nem pagamentos. Senão, o app recusa e pede um mês sem lançamentos.
-- Para real: custos e receita prevista são convertidos pela última cotação do mês aberto. Se não houver cotação, o app pede a prevista antes.
+- Para real: custos e receita prevista são convertidos pela cotação prevista. Sem ela, o app pede antes.
 - De real para outra moeda: os custos continuam em real, e a receita prevista e a cotação zeram. Informe de novo.
 - Entre moedas estrangeiras: os números ficam e você revisa. A cotação prevista zera.
 - Em todos os casos, o caixa inicial zera.
@@ -192,4 +198,4 @@ entrada de € 5.000,00 com nota a 6,0000; imposto 6%; pró-labore R$ 2.000,00; 
    - UX do compartilhamento (fase 5, 09/12/2026): a tela Compartilhamento abre por um card no topo do Plano. Entrar em um orçamento SUBSTITUI os dados do aparelho pelos do orçamento (aviso claro, atalho para exportar backup antes e confirmação). O convite só é oferecido por QR, presencialmente (ele leva a chave: não há botão de enviar por mensagem; vale 10 minutos, uma vez, e some da memória ao fechar a tela). O código de recuperação aparece uma única vez, com botão de copiar, e só se sai da tela depois de marcar "Guardei o código". Membros veem o plano OFICIAL; editar vira proposta ("Proposta enviada ao dono"), listada em "Suas propostas" (aguardando, aprovada ou recusada; "Cancelar" e "OK" apagam a proposta). Num item novo o membro informa nome e valor juntos, já que o item só existe depois da aprovação. O dono vê "Propostas pendentes" no Plano (com quem propôs e aviso se o item mudou depois) e um ponto na aba Plano. Mudar só a posição de itens (remover um item reordena os de baixo) não gera proposta. Conflitos aparecem como um banner no topo da tela Mês ("N conflitos resolvidos na sincronização"), com a lista do que ficou e do que perdeu, e "Desfazer" (só quando ainda vale) ou "Dispensar".
 9. Categorias fixas revistas (decidido em 09/12/2026): a categoria "Variáveis" sai e entra "Reembolsáveis" (fora das contas; ver revisão abaixo). Os lançamentos de "Variáveis" passam para "Genérico", e o previsto de "Variáveis" é somado ao de "Genérico", para a projeção não mudar. Vale para o plano atual, para os snapshots de meses fechados e para backups antigos importados. Os casos de referência do protótipo (que ainda tem "Variáveis" com previsto 0) não mudam.
    Revisto em 09/12/2026: Reembolsáveis tem id fixo `reimbursable` (como o Desfrute) e NÃO entra em nenhuma conta: fica fora das variáveis (regra 8), do capital de giro usado (regra 11), do uso do cartão (regra 10) e da margem; o previsto dela não entra na projeção (regra 13) e não é editável. Ela aparece em "Variáveis no mês" com total e quantidade de lançamentos, marcada "a cobrar, fora da conta", para saber quanto cobrar no fim do mês.
-10. PJ como fluxo separado (decidido em 27/12/2026). A PJ é opcional e tem contas próprias: moeda principal única (Euro, Dólar ou Real), cascata, caixa e linha do tempo. PJ e PF não se misturam nos cálculos. Cotações são inteiros em décimos de milésimo (6,0500 = 60.500). Mês fechado usa sempre a soma das entradas, nunca a receita prevista. A cotação de referência segue a ordem e o desempate da seção PJ. Troca de moeda só em mês vazio. Backup v4 leva a PJ (item 4). Fora de escopo: conversão automática de câmbio, mais de uma moeda de conta ao mesmo tempo, custo numa terceira moeda e lançamento automático entre PJ e PF. A Projeção ganha meses fechados e rolagem (item 13).
+10. PJ como fluxo separado (decidido em 27/12/2026). A PJ é opcional e tem contas próprias: moeda principal única (Euro, Dólar ou Real), cascata, caixa e linha do tempo. PJ e PF não se misturam nos cálculos. Cotações são inteiros em décimos de milésimo (6,0500 = 60.500). Mês fechado usa sempre a soma das entradas, nunca a receita prevista. Toda estimativa usa a cotação prevista do plano (revisto em 27/12/2026: antes valia a última cotação informada no mês, e registrar uma retirada mudava o valor de contas que ninguém tinha tocado). Troca de moeda só em mês vazio. Backup v4 leva a PJ (item 4). Fora de escopo: conversão automática de câmbio, mais de uma moeda de conta ao mesmo tempo, custo numa terceira moeda e lançamento automático entre PJ e PF. A Projeção ganha meses fechados e rolagem (item 13).

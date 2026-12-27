@@ -64,7 +64,7 @@ node docs/prototipo/check.js docs/prototipo/index.html
 ## Status
 Personal-use MVP (v0.1.0). The four personal screens work on a physical device.
 Out of scope: bank sync, statement import, investments, automatic currency conversion, more than one account currency
-at a time, a third currency for a cost, automatic transfers between the business account and the personal budget.
+at a time, a third currency for a cost, and automatic transfers between the business account and the personal budget.
 
 ## AI-assisted development
 Built with Claude Code, following explicit project rules in [`CLAUDE.md`](CLAUDE.md) (single source of truth,
