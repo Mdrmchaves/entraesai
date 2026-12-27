@@ -30,6 +30,7 @@ import com.softwaremchaves.entraesai.ui.components.CardTitle
 import com.softwaremchaves.entraesai.ui.components.DividedList
 import com.softwaremchaves.entraesai.ui.components.FieldLabel
 import com.softwaremchaves.entraesai.ui.components.GhostButton
+import com.softwaremchaves.entraesai.ui.components.Message
 import com.softwaremchaves.entraesai.ui.components.Muted
 import com.softwaremchaves.entraesai.ui.components.Pill
 import com.softwaremchaves.entraesai.ui.components.PrimaryButton
@@ -122,7 +123,12 @@ fun MyProposalsCard(items: List<PlanViewModel.ProposalItem>, onDismiss: (String)
 
 /** Membro: nome e valor do fixo novo (ele só vira item do plano depois que o dono aprovar). */
 @Composable
-fun AddFixedDialog(title: String, onDismiss: () -> Unit, onConfirm: (name: String, amount: String) -> Unit) {
+fun AddFixedDialog(
+    title: String,
+    onDismiss: () -> Unit,
+    onConfirm: (name: String, amount: String) -> Unit,
+    extra: @Composable () -> Unit = {},
+) {
     var name by rememberSaveable { mutableStateOf("") }
     var amount by rememberSaveable { mutableStateOf("") }
     AlertDialog(
@@ -135,9 +141,24 @@ fun AddFixedDialog(title: String, onDismiss: () -> Unit, onConfirm: (name: Strin
                 AppTextField(name, { name = it }, placeholder = "Ex.: Internet")
                 FieldLabel("Valor por mês", Modifier.padding(top = 12.dp))
                 AppTextField(amount, { amount = it }, placeholder = "0,00")
+                extra()
             }
         },
         confirmButton = { TextButton({ onConfirm(name, amount) }) { Text("Propor") } },
         dismissButton = { TextButton(onDismiss) { Text("Cancelar") } },
     )
+}
+
+/** Compartilhamento e propostas juntos, para o Plano da PJ: a lista é uma só e vale para os dois perfis. */
+@Composable
+fun SharingSection(viewModel: PlanViewModel, sharing: SharingViewModel, onOpenSharing: () -> Unit) {
+    val pending by viewModel.pendingProposals.collectAsStateWithLifecycle()
+    val mine by viewModel.myProposals.collectAsStateWithLifecycle()
+    val error by viewModel.error.collectAsStateWithLifecycle()
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        error?.let { Message(it, error = true) }
+        SharingCard(sharing, onOpenSharing)
+        if (pending.isNotEmpty()) PendingProposalsCard(pending, viewModel::approve, viewModel::reject)
+        if (mine.isNotEmpty()) MyProposalsCard(mine, viewModel::dismiss)
+    }
 }

@@ -74,7 +74,7 @@ class PlanViewModel(private val repository: BudgetRepository, selectedMonth: Flo
 
     private fun BudgetRepository.ProposalView.toItem() = ProposalItem(
         proposal.key,
-        describeProposal(proposal.targetKey, currentPayload, proposal.payload),
+        describeProposal(proposal.targetKey, currentPayload, proposal.payload, businessCurrency),
         proposal.proposerName.ifBlank { "outro aparelho" },
         isStale,
         proposal.status,

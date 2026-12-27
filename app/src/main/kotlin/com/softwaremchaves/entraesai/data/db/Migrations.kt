@@ -3,10 +3,15 @@ package com.softwaremchaves.entraesai.data.db
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.softwaremchaves.entraesai.data.Seed
+import com.softwaremchaves.entraesai.data.backup.decodeBusinessPlan
 import com.softwaremchaves.entraesai.data.backup.decodePlan
+import com.softwaremchaves.entraesai.domain.BusinessCurrency
+import com.softwaremchaves.entraesai.domain.BusinessPlan
 import com.softwaremchaves.entraesai.domain.Plan
 import com.softwaremchaves.entraesai.domain.VariableCategory
+import com.softwaremchaves.entraesai.domain.sync.DeviceRole
 import com.softwaremchaves.entraesai.domain.sync.Hlc
+import com.softwaremchaves.entraesai.domain.sync.HlcClock
 import java.util.UUID
 
 /**
@@ -16,6 +21,13 @@ import java.util.UUID
 val MIGRATION_3_4: Migration = object : Migration(3, 4) {
     override fun migrate(db: SupportSQLiteDatabase) {
         migrateV3toV4(SupportSqlAdapter(db), UUID.randomUUID().toString(), System.currentTimeMillis())
+    }
+}
+
+/** Banco v6 -> v7: a PJ, que era só local, entra no sync. Também roda sobre dados reais; exceção desfaz tudo. */
+val MIGRATION_6_7: Migration = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        migrateV6toV7(SupportSqlAdapter(db), UUID.randomUUID().toString(), System.currentTimeMillis())
     }
 }
 
@@ -238,4 +250,119 @@ private fun insertPlan(sql: MigrationSql, scope: String, plan: Plan, hlc: String
         )
     }
     insertCategories(sql, scope, plan.variableCategories, hlc)
+}
+
+// ---------- v6 -> v7: PJ no sync ----------
+
+// CREATE TABLE exatos do esquema 7 (o teste MigrationV6ToV7Test confere).
+private const val CREATE_BUSINESS_STATE =
+    "CREATE TABLE IF NOT EXISTS `business_state` (`id` INTEGER NOT NULL, `enabled` INTEGER NOT NULL, `openMonth` TEXT NOT NULL, PRIMARY KEY(`id`))"
+private val CREATE_BUSINESS_PLAN_SETTINGS = create(
+    "`scope` TEXT NOT NULL, `openingCash` INTEGER NOT NULL, `currency` TEXT NOT NULL, `plannedIncome` INTEGER NOT NULL, " +
+        "`plannedRate` INTEGER NOT NULL, `taxBasisPointsOfNotes` INTEGER NOT NULL, `grossProLabore` INTEGER NOT NULL, " +
+        "`inssBasisPointsOfProLabore` INTEGER NOT NULL, `titheEnabled` INTEGER NOT NULL",
+    "`scope`",
+).replace(TABLE_NAME_TOKEN, "business_plan_settings")
+private val CREATE_BUSINESS_COST = create(
+    "`scope` TEXT NOT NULL, `id` TEXT NOT NULL, `name` TEXT NOT NULL, `amount` INTEGER NOT NULL, `inBrl` INTEGER NOT NULL, " +
+        "`day` INTEGER, `elective` INTEGER NOT NULL, `position` INTEGER NOT NULL",
+    "`scope`, `id`",
+)
+private val CREATE_BUSINESS_INCOME = create(
+    "`id` TEXT NOT NULL, `name` TEXT NOT NULL, `amount` INTEGER NOT NULL, `noteRate` INTEGER NOT NULL, `date` TEXT NOT NULL",
+    "`id`",
+)
+private val CREATE_BUSINESS_WITHDRAWAL = create(
+    "`id` TEXT NOT NULL, `name` TEXT NOT NULL, `amount` INTEGER NOT NULL, `brlAmount` INTEGER NOT NULL, `date` TEXT NOT NULL",
+    "`id`",
+)
+private val CREATE_BUSINESS_PAYMENT = create(
+    "`month` TEXT NOT NULL, `costId` TEXT NOT NULL, `amount` INTEGER NOT NULL, `brlAmount` INTEGER, `date` TEXT NOT NULL",
+    "`month`, `costId`",
+)
+private val CREATE_BUSINESS_SKIP = create("`month` TEXT NOT NULL, `costId` TEXT NOT NULL", "`month`, `costId`")
+
+/**
+ * 1. business_settings vira business_state (local do aparelho) e uma linha do plano com scope 'current'. Um plano ainda
+ *    nos valores padrão não vira linha: seria uma edição capaz de vencer o plano de outro aparelho.
+ * 2. O JSON de cada mês fechado vira linhas do plano com scope = mês; as outras tabelas ganham os metadados de sync.
+ *    Tudo sai com um hlc novo e dirty = 1, para subir no próximo sync.
+ * 3. Num aparelho membro o plano fica com hlc mínimo e limpo: ele não pode enviá-lo, e o do dono tem de vencer.
+ * 4. lastSeq volta a 0: a versão anterior ignorou os registros da PJ que já tenham vindo do servidor.
+ *
+ * [newDeviceId] só é usado se o aparelho ainda não tem um.
+ */
+fun migrateV6toV7(sql: MigrationSql, newDeviceId: String, nowMillis: Long) {
+    val state = sql.query("SELECT deviceId, lastHlc FROM sync_state WHERE id = 1").firstOrNull()
+    val deviceId = state?.get(0) as String? ?: newDeviceId
+    val hlc = HlcClock(deviceId, { nowMillis }, state?.let { Hlc.parse(it[1] as String) } ?: Hlc.MIN).tick().encode()
+    sql.exec("INSERT OR REPLACE INTO sync_state (id, deviceId, lastHlc) VALUES (1, ?, ?)", deviceId, hlc)
+
+    val isMember = sql.query("SELECT 1 FROM sync_account WHERE role = ?", DeviceRole.MEMBER.name).isNotEmpty()
+    val planHlc = if (isMember) Hlc.MIN.encode() else hlc
+    val planDirty = if (isMember) 0 else 1
+
+    fun rebuild(table: String, createSql: String, columns: String, plan: Boolean = false, scope: Boolean = false, index: String? = null) {
+        sql.exec(createSql.replace(TABLE_NAME_TOKEN, "${table}_new"))
+        val target = if (scope) "scope, $columns" else columns
+        val select = if (scope) "'$CURRENT', $columns" else columns
+        sql.exec(
+            "INSERT INTO ${table}_new ($target, hlc, baseHlc, deleted, dirty) SELECT $select, ?, NULL, 0, ${if (plan) planDirty else 1} FROM $table",
+            if (plan) planHlc else hlc,
+        )
+        sql.exec("DROP TABLE $table")
+        sql.exec("ALTER TABLE ${table}_new RENAME TO $table")
+        index?.let { sql.exec("CREATE INDEX IF NOT EXISTS `index_${table}_$it` ON `$table` (`$it`)") }
+    }
+
+    fun insertSettings(scope: String, plan: BusinessPlan, openingCash: Long) = sql.exec(
+        "INSERT INTO business_plan_settings (scope, openingCash, currency, plannedIncome, plannedRate, taxBasisPointsOfNotes, grossProLabore, " +
+            "inssBasisPointsOfProLabore, titheEnabled, hlc, baseHlc, deleted, dirty) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?)",
+        scope, openingCash, plan.currency.name, plan.plannedIncome, plan.plannedRate, plan.taxBasisPointsOfNotes, plan.grossProLabore,
+        plan.inssBasisPointsOfProLabore, if (plan.titheEnabled) 1 else 0, planHlc, planDirty,
+    )
+
+    sql.exec(CREATE_BUSINESS_STATE)
+    sql.exec("INSERT INTO business_state (id, enabled, openMonth) SELECT id, enabled, openMonth FROM business_settings")
+    sql.exec(CREATE_BUSINESS_PLAN_SETTINGS)
+    sql.query(
+        "SELECT openingCash, currency, plannedIncome, plannedRate, taxBasisPointsOfNotes, grossProLabore, inssBasisPointsOfProLabore, titheEnabled " +
+            "FROM business_settings",
+    ).forEach { r ->
+        val openingCash = r[0] as Long
+        val plan = BusinessPlan(
+            currency = BusinessCurrency.valueOf(r[1] as String), plannedIncome = r[2] as Long, plannedRate = r[3] as Long,
+            taxBasisPointsOfNotes = (r[4] as Long).toInt(), grossProLabore = r[5] as Long,
+            inssBasisPointsOfProLabore = (r[6] as Long).toInt(), titheEnabled = r[7] == 1L,
+        )
+        if (plan != BusinessPlan() || openingCash != 0L) insertSettings(CURRENT, plan, openingCash)
+    }
+    sql.exec("DROP TABLE business_settings")
+
+    rebuild("business_cost", CREATE_BUSINESS_COST, "id, name, amount, inBrl, day, elective, position", plan = true, scope = true)
+    rebuild("business_income_entry", CREATE_BUSINESS_INCOME, "id, name, amount, noteRate, date", index = "date")
+    rebuild("business_withdrawal", CREATE_BUSINESS_WITHDRAWAL, "id, name, amount, brlAmount, date", index = "date")
+    rebuild("business_payment", CREATE_BUSINESS_PAYMENT, "month, costId, amount, brlAmount, date")
+    rebuild("business_skip", CREATE_BUSINESS_SKIP, "month, costId")
+    rebuild("business_month_status", CREATE_MONTH_STATUS, "month, incomeComplete")
+
+    for (row in sql.query("SELECT month, planJson FROM business_closed_month ORDER BY month")) {
+        val month = row[0] as String
+        val plan = try {
+            decodeBusinessPlan(row[1] as String)
+        } catch (e: Exception) {
+            throw IllegalStateException("Snapshot da PJ do mês $month ilegível; migração cancelada para não perder dados.", e)
+        }
+        insertSettings(month, plan, openingCash = 0)
+        plan.costEntities(month).forEach {
+            sql.exec(
+                "INSERT INTO business_cost (scope, id, name, amount, inBrl, day, elective, position, hlc, baseHlc, deleted, dirty) " +
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?)",
+                it.scope, it.id, it.name, it.amount, if (it.inBrl) 1 else 0, it.day, if (it.elective) 1 else 0, it.position, planHlc, planDirty,
+            )
+        }
+    }
+    rebuild("business_closed_month", CREATE_CLOSED_MONTH, "month, closedAtEpochMillis", plan = true)
+
+    sql.exec("UPDATE sync_account SET lastSeq = 0")
 }

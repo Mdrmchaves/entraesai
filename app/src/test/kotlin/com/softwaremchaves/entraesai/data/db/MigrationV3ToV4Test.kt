@@ -8,17 +8,11 @@ import com.softwaremchaves.entraesai.domain.Installment
 import com.softwaremchaves.entraesai.domain.Plan
 import com.softwaremchaves.entraesai.domain.VariableCategory
 import com.softwaremchaves.entraesai.domain.sync.Hlc
-import java.io.File
 import java.sql.Connection
-import java.sql.DriverManager
 import java.time.YearMonth
-import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -28,50 +22,7 @@ import kotlinx.serialization.json.jsonPrimitive
  * montado com o esquema exportado em app/schemas/3.json. Não substitui o MigrationTest de aparelho
  * (que valida pelo Room), mas confere dados e esquema sem precisar de celular.
  */
-class MigrationV3ToV4Test {
-    private val schemaDir = File("schemas/com.softwaremchaves.entraesai.data.db.AppDatabase")
-    private val connections = mutableListOf<Connection>()
-
-    @AfterTest fun close() = connections.forEach { it.close() }
-
-    private fun newConnection() = DriverManager.getConnection("jdbc:sqlite::memory:").also { connections += it }
-
-    private fun database(version: Int): JsonObject =
-        Json.parseToJsonElement(File(schemaDir, "$version.json").readText()).jsonObject["database"]!!.jsonObject
-
-    /** Cria o esquema exportado de [version] (tabelas e índices). */
-    private fun createSchema(c: Connection, version: Int) {
-        for (entity in database(version)["entities"]!!.jsonArray.map { it.jsonObject }) {
-            val table = entity["tableName"]!!.jsonPrimitive.content
-            c.createStatement().use { it.execute(entity["createSql"]!!.jsonPrimitive.content.replace("\${TABLE_NAME}", table)) }
-            for (index in (entity["indices"] as? JsonArray).orEmpty().map { it.jsonObject }) {
-                c.createStatement().use { it.execute(index["createSql"]!!.jsonPrimitive.content.replace("\${TABLE_NAME}", table)) }
-            }
-        }
-    }
-
-    private class JdbcSql(val c: Connection) : MigrationSql {
-        override fun exec(sql: String, vararg args: Any?) {
-            c.prepareStatement(sql).use { st ->
-                args.forEachIndexed { i, a -> st.setObject(i + 1, a) }
-                st.execute()
-            }
-        }
-
-        override fun query(sql: String, vararg args: Any?): List<List<Any?>> =
-            c.prepareStatement(sql).use { st ->
-                args.forEachIndexed { i, a -> st.setObject(i + 1, a) }
-                st.executeQuery().use { rs ->
-                    buildList {
-                        while (rs.next()) add(List(rs.metaData.columnCount) { i -> rs.getObject(i + 1).let { if (it is Number) it.toLong() else it } })
-                    }
-                }
-            }
-    }
-
-    private fun Connection.rows(sql: String): List<List<Any?>> = JdbcSql(this).query(sql)
-    private fun Connection.count(table: String) = (rows("SELECT COUNT(*) FROM $table")[0][0] as Long).toInt()
-
+class MigrationV3ToV4Test : MigrationJvmTest() {
     // Plano do usuário na v3: "Variáveis" (v4) com previsto > 0 e "Genérico" (v5) no fim.
     private val v1 = "id-v1"
     private val v3 = "id-v3"
@@ -227,18 +178,7 @@ class MigrationV3ToV4Test {
     @Test
     fun `esquema migrado e identico ao esquema novo exportado pelo Room`() {
         val migrated = v3Database().also { migrateV3toV4(JdbcSql(it), "dev-1", now) }
-        val fresh = newConnection().also { createSchema(it, 4) }
-        for (table in database(4)["entities"]!!.jsonArray.map { it.jsonObject["tableName"]!!.jsonPrimitive.content }) {
-            // (nome, tipo, not null, default, posição na chave) de cada coluna; a ordem das colunas também conta.
-            val query = "SELECT name, type, \"notnull\", dflt_value, pk FROM pragma_table_info('$table')"
-            assertEquals(fresh.rows(query), migrated.rows(query), "colunas de $table")
-            val indexes = "SELECT name, \"unique\" FROM pragma_index_list('$table') WHERE origin = 'c' ORDER BY name"
-            assertEquals(fresh.rows(indexes), migrated.rows(indexes), "índices de $table")
-            for (index in fresh.rows(indexes).map { it[0] as String }) {
-                val cols = "SELECT name FROM pragma_index_info('$index')"
-                assertEquals(fresh.rows(cols), migrated.rows(cols), "colunas do índice $index")
-            }
-        }
+        assertSchema(4, migrated)
         assertTrue(migrated.rows("SELECT name FROM sqlite_master WHERE name LIKE '%_new'").isEmpty())
     }
 

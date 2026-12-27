@@ -46,7 +46,7 @@ class BusinessProjectionViewModel(repository: BusinessRepository) : ViewModel() 
 fun BusinessProjectionScreen(viewModel: BusinessProjectionViewModel, contentPadding: PaddingValues) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val s = state ?: return
-    val rateNote = if (s.currency == BusinessCurrency.BRL) "" else " Custos em real usam a última cotação."
+    val rateNote = if (s.currency == BusinessCurrency.BRL) "" else " Custos em real usam a cotação prevista."
     LazyColumn(contentPadding = contentPadding) {
         item {
             Timeline(

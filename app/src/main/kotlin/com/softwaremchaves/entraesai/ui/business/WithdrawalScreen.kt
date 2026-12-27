@@ -78,7 +78,7 @@ private fun WithdrawalForm(
     var name by rememberSaveable { mutableStateOf("") }
     var inBrl by rememberSaveable(currency) { mutableStateOf(false) }
     var rate by rememberSaveable(month, currency) {
-        mutableStateOf(if (content.referenceRate > 0) rateText(content.referenceRate) else "")
+        mutableStateOf(if (content.plannedRate > 0) rateText(content.plannedRate) else "")
     }
     var date by remember(month) { mutableStateOf(defaultDateIn(period)) }
 

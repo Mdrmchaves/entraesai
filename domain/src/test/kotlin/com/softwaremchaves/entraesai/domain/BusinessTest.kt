@@ -68,13 +68,18 @@ class BusinessTest {
     }
 
     @Test
-    fun `pagamento vale o que saiu da conta e muda a cotacao de referencia`() {
-        // R$ 600 custaram € 120: cotação 5,0000, que passa a estimar o INSS.
-        val r = calc(d = data.copy(payments = listOf(payment("o1", 12_000, 60_000, day.plusDays(1)))))
-        assertEquals(50_000, r.referenceRate)
+    fun `cotacao de pagamento, retirada e nota vale so para ela mesma`() {
+        // R$ 600 custaram € 120 (5,0000), a retirada saiu a 5,5000 e uma nota a 7,0000: o INSS segue na prevista, 6,0000.
+        val d = data.copy(
+            incomeEntries = entries + BusinessIncomeEntry("i3", "Contrato C", 100_000, 70_000, day.plusDays(2)),
+            withdrawals = listOf(BusinessWithdrawal("w", "L", 10_000, 55_000, day.plusDays(3))),
+            payments = listOf(payment("o1", 12_000, 60_000, day.plusDays(1))),
+        )
+        val r = calc(d = d)
         assertEquals(12_000, r.operational[2].effective)
-        assertEquals(4_400, r.operational[1].amount)
-        assertEquals(3_000_000, r.notesBrl) // a nota não muda
+        assertEquals(3_667, r.operational[1].amount)
+        assertEquals(3_700_000, r.notesBrl)
+        assertEquals(60_000, plan.estimateRate)
     }
 
     @Test
@@ -115,17 +120,30 @@ class BusinessTest {
     }
 
     @Test
-    fun `cotacao de referencia pela data com conversao vencendo o empate`() {
-        assertEquals(60_000, referenceRate(plan, BusinessMonthData(month)))
-        val note = BusinessIncomeEntry("i", "A", 100, 61_000, day)
-        val sale = BusinessWithdrawal("w", "L", 10_000, 62_000, day)
-        assertEquals(62_000, referenceRate(plan, BusinessMonthData(month, listOf(note), withdrawals = listOf(sale))))
-        assertEquals(61_000, referenceRate(plan, BusinessMonthData(month, listOf(note.copy(date = day.plusDays(1))), withdrawals = listOf(sale))))
+    fun `total e estimado enquanto falta pagar conta em real`() {
+        val r = calc()
+        assertTrue(r.operationalEstimated)
+        assertTrue(r.titheEstimated)
+        assertFalse(r.electiveEstimated) // eletivo na moeda da conta não depende de cotação
+        assertTrue(calc(plan.copy(electiveCosts = listOf(BusinessCost("e1", "Curso", 20_000, inBrl = true)))).electiveEstimated)
+
+        val brlPaid = listOf(payment(TAX_ID, 30_000, 180_000), payment(INSS_ID, 3_600, 22_000), payment("o1", 9_900, 60_000))
+        val almost = calc(d = data.copy(payments = brlPaid))
+        assertFalse(almost.operationalEstimated)
+        assertTrue(almost.titheEstimated) // falta a internet, que ainda pode vir com outro valor
+        val done = data.copy(payments = brlPaid + payment("o2", 5_000, null))
+        assertFalse(calc(d = done).titheEstimated)
+        assertTrue(calc(d = done.copy(incomeComplete = false)).titheEstimated)
+        assertFalse(calc(d = data.copy(payments = listOf(payment(TITHE_ID, 45_133, null)))).titheEstimated)
+        // Dispensado não está pendente: não deixa o total estimado.
+        val skipped = data.copy(payments = brlPaid.filter { it.costId != "o1" }, skips = listOf(BusinessSkip(month, "o1"), BusinessSkip(month, "o2")))
+        assertFalse(calc(d = skipped).operationalEstimated)
+        assertFalse(calc(d = skipped).titheEstimated)
     }
 
     @Test
     fun `conta em real ignora cotacao`() {
-        val brl = plan.withCurrency(BusinessCurrency.BRL, 60_000)
+        val brl = plan.withCurrency(BusinessCurrency.BRL)
         assertEquals(2_400_000, brl.plannedIncome)
         assertEquals(listOf(60_000L, 30_000L), brl.operationalCosts.map { it.amount })
         val r = calc(brl, BusinessMonthData(month))
@@ -137,7 +155,7 @@ class BusinessTest {
 
     @Test
     fun `de real para dolar os custos seguem em real e falta a cotacao`() {
-        val usd = plan.withCurrency(BusinessCurrency.BRL, 60_000).withCurrency(BusinessCurrency.USD, RATE_SCALE)
+        val usd = plan.withCurrency(BusinessCurrency.BRL).withCurrency(BusinessCurrency.USD)
         assertEquals(0, usd.plannedIncome)
         assertTrue((usd.operationalCosts + usd.electiveCosts).all { it.inBrl })
         assertTrue(calc(usd, BusinessMonthData(month)).rateMissing)

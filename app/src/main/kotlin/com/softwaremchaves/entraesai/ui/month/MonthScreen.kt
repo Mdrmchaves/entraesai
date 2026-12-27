@@ -117,7 +117,7 @@ fun MonthScreen(
 }
 
 @Composable
-private fun ConflictBanner(count: Int, onOpen: () -> Unit) {
+internal fun ConflictBanner(count: Int, onOpen: () -> Unit) {
     AppCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(

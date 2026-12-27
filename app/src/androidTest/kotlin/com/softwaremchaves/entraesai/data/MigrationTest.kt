@@ -6,6 +6,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.softwaremchaves.entraesai.data.backup.encodePlan
 import com.softwaremchaves.entraesai.data.db.AppDatabase
 import com.softwaremchaves.entraesai.data.db.MIGRATION_3_4
+import com.softwaremchaves.entraesai.data.db.MIGRATION_6_7
 import com.softwaremchaves.entraesai.domain.BankFixedCost
 import com.softwaremchaves.entraesai.domain.Plan
 import com.softwaremchaves.entraesai.domain.VariableCategory
@@ -165,5 +166,25 @@ class MigrationTest {
             assertEquals(5_000, it.getLong(0))
         }
         db.execSQL("INSERT INTO business_skip (month, costId) VALUES ('2026-12', 'c2')")
+    }
+
+    @Test
+    fun v6ParaV7LevaAPjParaOSync() {
+        helper.createDatabase(name, 6).apply {
+            execSQL("INSERT INTO sync_state VALUES (1, 'dev-a', '001765300000000-000003-dev-a')")
+            execSQL("INSERT INTO sync_account VALUES (1, 'https://example.invalid', 'b', 'd', 'Celular', 'OWNER', 't', 'k', 321, 9, NULL)")
+            execSQL("INSERT INTO business_settings VALUES (1, 1, '2026-12', 70000, 'EUR', 500000, 60500, 600, 0, 1100, 1)")
+            execSQL("INSERT INTO business_cost VALUES ('c1', 'Contador', 65000, 1, 10, 0, 0)")
+            execSQL("INSERT INTO business_payment VALUES ('2026-12', 'c1', 10800, 65000, '2026-12-10')")
+            execSQL("INSERT INTO business_skip VALUES ('2026-12', 'c2')")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(name, 7, true, MIGRATION_6_7)
+        fun value(sql: String) = db.query(sql).use { it.moveToFirst(); it.getLong(0) }
+        assertEquals(70_000, value("SELECT openingCash FROM business_plan_settings WHERE scope = 'current'"))
+        assertEquals(65_000, value("SELECT amount FROM business_cost WHERE scope = 'current' AND id = 'c1'"))
+        assertEquals(10_800, value("SELECT amount FROM business_payment WHERE dirty = 1"))
+        assertEquals(1, value("SELECT COUNT(*) FROM business_skip WHERE dirty = 1"))
+        assertEquals(0, value("SELECT lastSeq FROM sync_account"))
     }
 }

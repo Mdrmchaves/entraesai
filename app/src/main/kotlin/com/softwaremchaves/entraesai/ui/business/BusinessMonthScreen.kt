@@ -72,6 +72,7 @@ import com.softwaremchaves.entraesai.ui.components.WarnNote
 import com.softwaremchaves.entraesai.ui.components.defaultDateIn
 import com.softwaremchaves.entraesai.ui.dayMonth
 import com.softwaremchaves.entraesai.ui.money
+import com.softwaremchaves.entraesai.ui.month.ConflictBanner
 import com.softwaremchaves.entraesai.ui.percent
 import com.softwaremchaves.entraesai.ui.plainNumber
 import com.softwaremchaves.entraesai.ui.rateText
@@ -81,7 +82,13 @@ import java.time.LocalDate
 
 /** Tela Mês da PJ. Só exibe: os números vêm do BusinessMonthViewModel (regras no :domain). */
 @Composable
-fun BusinessMonthScreen(viewModel: BusinessMonthViewModel, onGoToPlan: () -> Unit, contentPadding: PaddingValues) {
+fun BusinessMonthScreen(
+    viewModel: BusinessMonthViewModel,
+    conflictCount: Int,
+    onGoToPlan: () -> Unit,
+    onOpenConflicts: () -> Unit,
+    contentPadding: PaddingValues,
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val flash by viewModel.flash.collectAsStateWithLifecycle()
     val s = state ?: return
@@ -91,6 +98,7 @@ fun BusinessMonthScreen(viewModel: BusinessMonthViewModel, onGoToPlan: () -> Uni
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        if (conflictCount > 0) item { ConflictBanner(conflictCount, onOpenConflicts) }
         item { DistributableCard(s, onGoToPlan) }
         if (s.carriedCash != null && s.endCash != null) {
             item { CompanyCashCard(s, s.carriedCash, s.endCash) }
@@ -99,18 +107,21 @@ fun BusinessMonthScreen(viewModel: BusinessMonthViewModel, onGoToPlan: () -> Uni
         item { BusinessIncomeCard(s, flashOf(BusinessMonthFlash.Target.INCOME), viewModel) }
         item {
             CostsCard(
-                "Custos operacionais", s.result.operationalTotal, s.operational, s,
+                "Custos operacionais", s.result.operationalTotal, s.result.operationalEstimated, s.operational, s,
                 flashOf(BusinessMonthFlash.Target.OPERATIONAL), viewModel,
             )
         }
         s.tithe?.let { tithe ->
             item {
-                CostsCard("Dízimo", tithe.item.effective, listOf(tithe), s, flashOf(BusinessMonthFlash.Target.TITHE), viewModel)
+                CostsCard(
+                    "Dízimo", tithe.item.effective, s.result.titheEstimated, listOf(tithe), s,
+                    flashOf(BusinessMonthFlash.Target.TITHE), viewModel,
+                )
             }
         }
         item {
             CostsCard(
-                "Custos eletivos", s.result.electiveTotal, s.elective, s,
+                "Custos eletivos", s.result.electiveTotal, s.result.electiveEstimated, s.elective, s,
                 flashOf(BusinessMonthFlash.Target.ELECTIVE), viewModel,
             )
         }
@@ -128,7 +139,7 @@ private fun DistributableCard(s: BusinessMonthUiState, onGoToPlan: () -> Unit) {
     AppCard {
         CardTitle(if (s.isOpen) "Ainda dá para distribuir" else "Sobrou do mês", Modifier.padding(bottom = 10.dp))
         Money(money(s.distributable, currency), fontSize = 38.sp, fontWeight = FontWeight.Medium)
-        s.distributableBrl?.let { Muted("Cerca de ${brl(it)} na cotação ${rateText(r.referenceRate)}") }
+        s.distributableBrl?.let { Muted("Cerca de ${brl(it)} na cotação prevista, ${rateText(s.plan.plannedRate)}") }
         MiniBar(s.withdrawnFraction, over = s.cashShortfall != null, modifier = Modifier.padding(top = 10.dp, bottom = 8.dp))
         Muted("Já retirado ${money(r.withdrawn, currency)} de ${money(s.monthAvailable, currency)} do mês")
         if (r.rateMissing) {
@@ -327,7 +338,7 @@ private fun BusinessIncomeForm(
     var name by rememberSaveable(s.month) { mutableStateOf("") }
     var value by rememberSaveable(s.month) { mutableStateOf("") }
     var rate by rememberSaveable(s.month) {
-        mutableStateOf(if (s.result.referenceRate > 0) rateText(s.result.referenceRate) else "")
+        mutableStateOf(if (s.plan.plannedRate > 0) rateText(s.plan.plannedRate) else "")
     }
     var date by rememberSaveable(s.month) { mutableStateOf(defaultDateIn(s.period)) }
     Column(Modifier.padding(top = 12.dp)) {
@@ -346,11 +357,12 @@ private fun BusinessIncomeForm(
     }
 }
 
-/** Operacionais, dízimo ou eletivos, com pagamento item a item. */
+/** Operacionais, dízimo ou eletivos, com pagamento item a item. [estimated]: o total ainda pode mudar. */
 @Composable
 private fun CostsCard(
     title: String,
     total: Long,
+    estimated: Boolean,
     lines: List<BusinessItemLine>,
     s: BusinessMonthUiState,
     flash: BusinessMonthFlash?,
@@ -360,6 +372,7 @@ private fun CostsCard(
     var armedUndo by remember(s.month) { mutableStateOf<String?>(null) }
     AppCard {
         CardHeader(title) {
+            if (estimated) Muted("estimado ")
             Money(money(total, s.plan.currency), fontSize = 13.sp, color = AppTheme.colors.muted)
         }
         if (lines.isEmpty()) {
@@ -425,13 +438,12 @@ private fun CostRow(line: BusinessItemLine, s: BusinessMonthUiState, undoArmed: 
         payment != null -> "pago em ${dayMonth(payment.date)}" +
             (line.paidBrl?.let { brlPaid -> " · ${brl(brlPaid)}" + line.paidRate?.let { " a ${rateText(it)}" }.orEmpty() }.orEmpty())
         else -> {
-            val note = when (item.id) {
+            when (item.id) {
                 TAX_ID -> "${shortPercent(s.plan.taxBasisPointsOfNotes)} das notas"
                 INSS_ID -> "${shortPercent(s.plan.inssBasisPointsOfProLabore)} do pró-labore"
                 TITHE_ID -> "${shortPercent(TITHE_BASIS_POINTS)} depois dos operacionais"
                 else -> item.day?.let { "dia $it" } ?: "sem dia"
             }
-            item.brlAmount?.let { "${brl(it)} · $note" } ?: note
         }
     }
     val tickLabel = when {
@@ -470,12 +482,19 @@ private fun CostRow(line: BusinessItemLine, s: BusinessMonthUiState, undoArmed: 
             Text(sub, fontSize = 13.sp, color = if (undoArmed) c.bad else c.muted)
         }
         Spacer(Modifier.width(8.dp))
+        // Conta em real sem pagar: o valor certo é o real; o que vai sair da conta é só uma estimativa.
         // Dispensado mostra o previsto riscado, como no PF; nas somas ele vale zero.
-        Money(
-            money(if (item.skipped) item.amount else item.effective, s.plan.currency),
-            color = if (done) c.muted else c.ink,
-            strike = item.skipped,
-        )
+        val unpaidBrl = item.brlAmount.takeIf { !paid }
+        val color = if (done) c.muted else c.ink
+        when {
+            unpaidBrl == null ->
+                Money(money(if (item.skipped) item.amount else item.effective, s.plan.currency), color = color, strike = item.skipped)
+            item.skipped -> Money(brl(unpaidBrl), color = color, strike = true)
+            else -> Column(horizontalAlignment = Alignment.End) {
+                Money(brl(unpaidBrl))
+                if (item.amount > 0) Muted("cerca de ${money(item.amount, s.plan.currency)}")
+            }
+        }
     }
 }
 
@@ -495,7 +514,7 @@ private fun BusinessPayPanel(
     var edited by rememberSaveable(s.month, item.id) { mutableStateOf(false) }
     var date by rememberSaveable(s.month, item.id) { mutableStateOf(defaultDateIn(s.period)) }
     // Conta em real: o que saiu acompanha o valor da conta até ser digitado.
-    val amount = if (inBrl && !edited) estimatedAccountText(brlValue, s.result.referenceRate) else typed
+    val amount = if (inBrl && !edited) estimatedAccountText(brlValue, s.plan.plannedRate) else typed
     val decimal = KeyboardOptions(keyboardType = KeyboardType.Decimal)
     Column(
         Modifier.padding(top = 6.dp, bottom = 8.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.bg)

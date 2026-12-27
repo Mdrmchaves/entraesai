@@ -3,7 +3,6 @@ package com.softwaremchaves.entraesai.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +16,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
@@ -24,14 +26,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -48,6 +48,10 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.softwaremchaves.entraesai.data.BudgetRepository
 import com.softwaremchaves.entraesai.data.BusinessRepository
+import com.softwaremchaves.entraesai.data.sync.SyncEngine
+import com.softwaremchaves.entraesai.data.sync.SyncScheduler
+import com.softwaremchaves.entraesai.ui.add.AddScreen
+import com.softwaremchaves.entraesai.ui.add.AddViewModel
 import com.softwaremchaves.entraesai.ui.business.BusinessMonthScreen
 import com.softwaremchaves.entraesai.ui.business.BusinessMonthViewModel
 import com.softwaremchaves.entraesai.ui.business.BusinessPlanScreen
@@ -60,13 +64,12 @@ import com.softwaremchaves.entraesai.ui.business.WithdrawalViewModel
 import com.softwaremchaves.entraesai.ui.components.AppIcons
 import com.softwaremchaves.entraesai.ui.components.Pill
 import com.softwaremchaves.entraesai.ui.components.Tone
-import com.softwaremchaves.entraesai.ui.add.AddScreen
-import com.softwaremchaves.entraesai.ui.add.AddViewModel
 import com.softwaremchaves.entraesai.ui.month.MonthScreen
 import com.softwaremchaves.entraesai.ui.month.MonthViewModel
 import com.softwaremchaves.entraesai.ui.plan.BackupViewModel
 import com.softwaremchaves.entraesai.ui.plan.PlanScreen
 import com.softwaremchaves.entraesai.ui.plan.PlanViewModel
+import com.softwaremchaves.entraesai.ui.plan.SharingSection
 import com.softwaremchaves.entraesai.ui.projection.ProjectionScreen
 import com.softwaremchaves.entraesai.ui.projection.ProjectionViewModel
 import com.softwaremchaves.entraesai.ui.sync.ConflictsScreen
@@ -74,8 +77,6 @@ import com.softwaremchaves.entraesai.ui.sync.ConflictsViewModel
 import com.softwaremchaves.entraesai.ui.sync.SharingScreen
 import com.softwaremchaves.entraesai.ui.sync.SharingViewModel
 import com.softwaremchaves.entraesai.ui.theme.AppTheme
-import com.softwaremchaves.entraesai.data.sync.SyncEngine
-import com.softwaremchaves.entraesai.data.sync.SyncScheduler
 import kotlin.reflect.KClass
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.serialization.Serializable
@@ -119,14 +120,14 @@ fun AppShell(
     // Criado no nível da Activity: o mês selecionado é o mesmo em todas as abas.
     val shell = viewModel { ShellViewModel(repository, businessRepository, prefs) }
     val header by shell.header.collectAsStateWithLifecycle()
-    val planBadge by shell.planBadge.collectAsStateWithLifecycle()
-    // Compartilhamento: no nível da Activity, para o código de recuperação não se perder ao navegar entre as telas.
-    val sharing = viewModel { SharingViewModel(syncEngine, syncScheduler) }
     val businessEnabled by shell.businessEnabled.collectAsStateWithLifecycle()
     val showBusiness by shell.showBusiness.collectAsStateWithLifecycle()
     val selectedMonth = shell.personalMonth.filterNotNull()
     val businessMonth = shell.businessMonth.filterNotNull()
     val profiles = @Composable { ProfilesCard(businessEnabled, shell::setBusinessEnabled) }
+    val planBadge by shell.planBadge.collectAsStateWithLifecycle()
+    // Compartilhamento: no nível da Activity, para o código de recuperação não se perder ao navegar entre as telas.
+    val sharing = viewModel { SharingViewModel(syncEngine, syncScheduler) }
 
     fun go(route: Any) = nav.navigate(route) {
         // Comportamento padrão de abas: não empilha telas e guarda o estado de cada aba.
@@ -137,18 +138,15 @@ fun AppShell(
 
     Scaffold(
         containerColor = c.bg,
-        topBar = { MonthHeader(
+        topBar = {
+            MonthHeader(
                 header,
                 business = showBusiness.takeIf { businessEnabled },
-                onSelectBusiness = { business ->
-                    // Compartilhamento e conflitos são só do PF: ao trocar de perfil, volta para a aba.
-                    val dest = entry?.destination
-                    if (dest?.hasRoute(SharingRoute::class) == true || dest?.hasRoute(ConflictsRoute::class) == true) nav.popBackStack()
-                    shell.selectBusiness(business)
-                },
+                onSelectBusiness = shell::selectBusiness,
                 onPrevious = shell::previous,
                 onNext = shell::next,
-            ) },
+            )
+        },
         bottomBar = {
             Column(Modifier.background(c.surface).windowInsetsPadding(WindowInsets.navigationBars)) {
                 HorizontalDivider(color = c.line, thickness = 1.dp)
@@ -165,7 +163,7 @@ fun AppShell(
                         ) {
                             Box {
                                 Icon(tab.icon, null, Modifier.size(22.dp), tint = color)
-                                if (tab.route == PlanRoute && planBadge && !showBusiness) {
+                                if (tab.route == PlanRoute && planBadge) {
                                     Box(
                                         Modifier.align(Alignment.TopEnd).size(9.dp).clip(CircleShape).background(c.bad)
                                             .semantics { contentDescription = "Propostas pendentes" },
@@ -189,9 +187,12 @@ fun AppShell(
             composable<MonthRoute> {
                 // Cada perfil tem as próprias ViewModels (tipos diferentes), então os estados não se misturam.
                 if (showBusiness) {
+                    val conflictCount by shell.conflictCount.collectAsStateWithLifecycle()
                     BusinessMonthScreen(
                         viewModel { BusinessMonthViewModel(businessRepository, businessMonth) },
+                        conflictCount,
                         onGoToPlan = { go(PlanRoute) },
+                        onOpenConflicts = { nav.navigate(ConflictsRoute) { launchSingleTop = true } },
                         contentPadding = content,
                     )
                 } else {
@@ -220,15 +221,23 @@ fun AppShell(
             }
             composable<PlanRoute> {
                 val backup = viewModel { BackupViewModel(repository) }
+                val plan = viewModel { PlanViewModel(repository, selectedMonth) }
+                val openSharing = { nav.navigate(SharingRoute) { launchSingleTop = true } }
                 if (showBusiness) {
-                    BusinessPlanScreen(viewModel { BusinessPlanViewModel(businessRepository, businessMonth) }, backup, profiles, content)
+                    BusinessPlanScreen(
+                        viewModel { BusinessPlanViewModel(businessRepository, businessMonth) },
+                        backup,
+                        profiles,
+                        sharing = { SharingSection(plan, sharing, openSharing) },
+                        contentPadding = content,
+                    )
                 } else {
                     PlanScreen(
-                        viewModel { PlanViewModel(repository, selectedMonth) },
+                        plan,
                         backup,
+                        profiles,
                         sharing,
-                        onOpenSharing = { nav.navigate(SharingRoute) { launchSingleTop = true } },
-                        profiles = profiles,
+                        onOpenSharing = openSharing,
                         contentPadding = content,
                     )
                 }

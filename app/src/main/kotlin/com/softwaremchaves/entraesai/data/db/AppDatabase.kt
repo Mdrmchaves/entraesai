@@ -26,7 +26,8 @@ import androidx.room.TypeConverters
         ProposalEntity::class,
         ConflictNoticeEntity::class,
         SyncAccountEntity::class,
-        BusinessSettingsEntity::class,
+        BusinessStateEntity::class,
+        BusinessPlanSettingsEntity::class,
         BusinessCostEntity::class,
         BusinessIncomeEntryEntity::class,
         BusinessWithdrawalEntity::class,
@@ -35,11 +36,12 @@ import androidx.room.TypeConverters
         BusinessMonthStatusEntity::class,
         BusinessClosedMonthEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
     // v2: plan_settings.closingDay. v3: tabela bill_skip. O Room gera as migrações comparando os esquemas em app/schemas.
     // v4 (sync): metadados de sync, lápides, plano com escopo, conta do aparelho e tabelas novas; migração manual em Migrations.kt.
     // v5: tabelas business_* (PJ). v6: business_skip (custo da PJ dispensado no mês).
+    // v7: a PJ entra no sync (metadados, plano com escopo, business_state); migração manual em Migrations.kt.
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),
@@ -55,7 +57,7 @@ abstract class AppDatabase : RoomDatabase() {
     companion object {
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "entraesai.db")
-                .addMigrations(MIGRATION_3_4)
+                .addMigrations(MIGRATION_3_4, MIGRATION_6_7)
                 .build()
 
         /** Banco em memória, para testes. */

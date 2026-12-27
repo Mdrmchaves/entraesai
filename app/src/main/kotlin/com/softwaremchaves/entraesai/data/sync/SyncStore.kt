@@ -36,8 +36,9 @@ class SyncStore(
     private val sealer: SecretSealer = KeystoreSecretSealer(),
 ) : LocalSyncStore {
     private val dao = db.budgetDao()
+    private val business = db.businessDao()
     private val clock = SyncClock(dao, now)
-    private val rows = RowAccess(dao)
+    private val rows = RowAccess(dao, business)
 
     /** Todas as linhas sujas (inclui lápides), de todas as tabelas sincronizáveis. */
     override suspend fun pending(): List<SyncRecord> = db.withTransaction {
@@ -54,6 +55,14 @@ class SyncStore(
             dao.dirtyBillSkips().forEach { add(SyncCodec.record(it)) }
             dao.dirtyAllocationMarks().forEach { add(SyncCodec.record(it)) }
             dao.dirtyMonthStatuses().forEach { add(SyncCodec.record(it)) }
+            business.dirtyPlanSettings().forEach { add(SyncCodec.record(it)) }
+            business.dirtyCosts().forEach { add(SyncCodec.record(it)) }
+            business.dirtyClosedMonths().forEach { add(SyncCodec.record(it)) }
+            business.dirtyIncomeEntries().forEach { add(SyncCodec.record(it)) }
+            business.dirtyWithdrawals().forEach { add(SyncCodec.record(it)) }
+            business.dirtyPayments().forEach { add(SyncCodec.record(it)) }
+            business.dirtySkips().forEach { add(SyncCodec.record(it)) }
+            business.dirtyMonthStatuses().forEach { add(SyncCodec.record(it)) }
             dao.dirtyProposals().forEach { add(SyncCodec.record(it)) }
             dao.dirtyConflictNotices().forEach { add(SyncCodec.record(it)) }
         }
@@ -75,6 +84,14 @@ class SyncStore(
                 is RowKey.BillSkip -> dao.markBillSkipPushed(k.month, k.fixedCostId, r.hlc)
                 is RowKey.AllocationMark -> dao.markAllocationMarkPushed(k.month, k.allocation, r.hlc)
                 is RowKey.MonthStatus -> dao.markMonthStatusPushed(k.month, r.hlc)
+                is RowKey.BusinessSettings -> business.markPlanSettingsPushed(k.scope, r.hlc)
+                is RowKey.BusinessCost -> business.markCostPushed(k.scope, k.id, r.hlc)
+                is RowKey.BusinessClosedMonth -> business.markClosedMonthPushed(k.month, r.hlc)
+                is RowKey.BusinessIncome -> business.markIncomeEntryPushed(k.id, r.hlc)
+                is RowKey.BusinessWithdrawal -> business.markWithdrawalPushed(k.id, r.hlc)
+                is RowKey.BusinessPayment -> business.markPaymentPushed(k.month, k.costId, r.hlc)
+                is RowKey.BusinessSkip -> business.markSkipPushed(k.month, k.costId, r.hlc)
+                is RowKey.BusinessMonthStatus -> business.markMonthStatusPushed(k.month, r.hlc)
                 is RowKey.Proposal -> dao.markProposalPushed(k.key, r.hlc)
                 is RowKey.ConflictNotice -> dao.markConflictNoticePushed(k.key, r.hlc)
                 null -> Unit
@@ -173,6 +190,8 @@ class SyncStore(
         dao.deleteAllInstallments(); dao.deleteAllVariableCategories(); dao.deleteAllIncomeEntries()
         dao.deleteAllExpenses(); dao.deleteAllBillPayments(); dao.deleteAllBillSkips()
         dao.deleteAllAllocationMarks(); dao.deleteAllMonthStatuses(); dao.deleteAllClosedMonths()
+        business.deleteAllPlanSettings(); business.deleteAllCosts(); business.deleteAllClosedMonths(); business.deleteAllIncomeEntries()
+        business.deleteAllWithdrawals(); business.deleteAllPayments(); business.deleteAllSkips(); business.deleteAllMonthStatuses()
         dao.deleteAllProposals(); dao.deleteAllConflictNotices()
     }
 
@@ -181,6 +200,8 @@ class SyncStore(
         dao.dirtyAllInstallments(); dao.dirtyAllVariableCategories(); dao.dirtyAllIncomeEntries()
         dao.dirtyAllExpenses(); dao.dirtyAllBillPayments(); dao.dirtyAllBillSkips()
         dao.dirtyAllAllocationMarks(); dao.dirtyAllMonthStatuses(); dao.dirtyAllClosedMonths()
+        business.dirtyAllPlanSettings(); business.dirtyAllCosts(); business.dirtyAllClosedMonths(); business.dirtyAllIncomeEntries()
+        business.dirtyAllWithdrawals(); business.dirtyAllPayments(); business.dirtyAllSkips(); business.dirtyAllMonthStatuses()
         dao.dirtyAllProposals(); dao.dirtyAllConflictNotices()
     }
 }

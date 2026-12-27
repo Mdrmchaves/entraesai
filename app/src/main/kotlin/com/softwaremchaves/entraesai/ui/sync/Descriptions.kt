@@ -3,6 +3,11 @@ package com.softwaremchaves.entraesai.ui.sync
 import com.softwaremchaves.entraesai.data.db.SCOPE_CURRENT
 import com.softwaremchaves.entraesai.data.sync.BankPayload
 import com.softwaremchaves.entraesai.data.sync.BillPaymentPayload
+import com.softwaremchaves.entraesai.data.sync.BusinessCostPayload
+import com.softwaremchaves.entraesai.data.sync.BusinessIncomePayload
+import com.softwaremchaves.entraesai.data.sync.BusinessPaymentPayload
+import com.softwaremchaves.entraesai.data.sync.BusinessSettingsPayload
+import com.softwaremchaves.entraesai.data.sync.BusinessWithdrawalPayload
 import com.softwaremchaves.entraesai.data.sync.CardPayload
 import com.softwaremchaves.entraesai.data.sync.CategoryPayload
 import com.softwaremchaves.entraesai.data.sync.ExpensePayload
@@ -13,10 +18,15 @@ import com.softwaremchaves.entraesai.data.sync.PlanSettingsPayload
 import com.softwaremchaves.entraesai.data.sync.RowKey
 import com.softwaremchaves.entraesai.data.sync.SyncCodec
 import com.softwaremchaves.entraesai.domain.AllocationKind
+import com.softwaremchaves.entraesai.domain.BusinessCurrency
+import com.softwaremchaves.entraesai.domain.BusinessPlan
 import com.softwaremchaves.entraesai.ui.PT_BR
 import com.softwaremchaves.entraesai.ui.brl
 import com.softwaremchaves.entraesai.ui.dayMonth
+import com.softwaremchaves.entraesai.ui.label
+import com.softwaremchaves.entraesai.ui.money
 import com.softwaremchaves.entraesai.ui.percent
+import com.softwaremchaves.entraesai.ui.rateText
 import com.softwaremchaves.entraesai.ui.shortMonth
 import java.time.LocalDate
 import java.time.YearMonth
@@ -40,9 +50,9 @@ private fun arrow(a: String, b: String) = "$a → $b"
 
 /**
  * O que uma proposta quer mudar. [current] é o conteúdo atual do item (nulo se o item não existe) e [proposed] o proposto
- * (nulo = excluir). Ex.: "Água: R$ 120,00 → R$ 135,00", "Novo fixo no extrato: Internet, R$ 100,00".
+ * (nulo = excluir). [accountCurrency] é a moeda da conta PJ, para os valores dela. Ex.: "Água: R$ 120,00 → R$ 135,00", "Novo fixo no extrato: Internet, R$ 100,00".
  */
-fun describeProposal(targetKey: String, current: String?, proposed: String?): String {
+fun describeProposal(targetKey: String, current: String?, proposed: String?, accountCurrency: BusinessCurrency = BusinessCurrency.EUR): String {
     val key = SyncCodec.parseKey(targetKey) ?: return "Mudança no plano"
     val cur = decode(key, current)
     val new = decode(key, proposed)
@@ -55,8 +65,59 @@ fun describeProposal(targetKey: String, current: String?, proposed: String?): St
             val p = (new ?: cur) as? InstallmentPayload
             "Parcela" + (p?.let { ": ${it.name}" } ?: "") + scopeSuffix(key.scope)
         }
+        is RowKey.BusinessSettings ->
+            "PJ: " + businessSettingsChange(cur as? BusinessSettingsPayload, new as? BusinessSettingsPayload, accountCurrency) + scopeSuffix(key.scope)
+        is RowKey.BusinessCost ->
+            "PJ: " + businessCostChange(cur as? BusinessCostPayload, new as? BusinessCostPayload, accountCurrency) + scopeSuffix(key.scope)
         else -> "Mudança no plano"
     }
+}
+
+private fun rate(value: Long) = if (value > 0) rateText(value) else "não informada"
+
+private fun businessSettingsChange(old: BusinessSettingsPayload?, new: BusinessSettingsPayload?, currency: BusinessCurrency): String {
+    if (new == null) return "Mudança no plano"
+    val default = BusinessPlan()
+    // Sem configuração ainda, compara com os valores padrão que a tela mostra.
+    val cur = old ?: BusinessSettingsPayload(
+        0, default.currency.name, default.plannedIncome, default.plannedRate, default.taxBasisPointsOfNotes,
+        default.grossProLabore, default.inssBasisPointsOfProLabore, default.titheEnabled,
+    )
+    fun name(code: String) = runCatching { BusinessCurrency.valueOf(code).label }.getOrDefault(code)
+    fun percents(a: Int, b: Int) = arrow(percent(a.toLong()), percent(b.toLong()))
+    val parts = buildList {
+        if (cur.currency != new.currency) add("Moeda da conta: ${arrow(name(cur.currency), name(new.currency))}")
+        if (cur.plannedIncome != new.plannedIncome) {
+            add("Entrada prevista: ${arrow(money(cur.plannedIncome, currency), money(new.plannedIncome, currency))}")
+        }
+        if (cur.plannedRate != new.plannedRate) add("Cotação prevista: ${arrow(rate(cur.plannedRate), rate(new.plannedRate))}")
+        if (cur.taxBasisPointsOfNotes != new.taxBasisPointsOfNotes) {
+            add("Imposto: ${percents(cur.taxBasisPointsOfNotes, new.taxBasisPointsOfNotes)} das notas")
+        }
+        if (cur.grossProLabore != new.grossProLabore) add("Pró-labore: ${arrow(brl(cur.grossProLabore), brl(new.grossProLabore))}")
+        if (cur.inssBasisPointsOfProLabore != new.inssBasisPointsOfProLabore) {
+            add("INSS: ${percents(cur.inssBasisPointsOfProLabore, new.inssBasisPointsOfProLabore)} do pró-labore")
+        }
+        if (cur.titheEnabled != new.titheEnabled) add(if (new.titheEnabled) "Ligar o dízimo" else "Desligar o dízimo")
+        if (cur.openingCash != new.openingCash) add("Caixa inicial: ${arrow(money(cur.openingCash, currency), money(new.openingCash, currency))}")
+    }
+    return if (parts.isEmpty()) "Mudança no plano" else parts.joinToString("; ")
+}
+
+private fun BusinessCostPayload.value(currency: BusinessCurrency) = if (inBrl) brl(amount) else money(amount, currency)
+private fun BusinessCostPayload.group() = if (elective) "custo eletivo" else "custo operacional"
+
+private fun businessCostChange(cur: BusinessCostPayload?, new: BusinessCostPayload?, currency: BusinessCurrency): String = when {
+    new == null -> "Remover ${cur?.let { "${it.group()}: ${it.name}" } ?: "custo"}"
+    cur == null -> "Novo ${new.group()}: ${new.name}, ${new.value(currency)}"
+    else -> itemChange(
+        cur.name,
+        buildList {
+            if (cur.name != new.name) add("novo nome ${new.name}")
+            if (cur.amount != new.amount || cur.inBrl != new.inBrl) add(arrow(cur.value(currency), new.value(currency)))
+            if (cur.day != new.day) add(arrow(day(cur.day), day(new.day)))
+        },
+    )
 }
 
 private fun settingsChange(cur: PlanSettingsPayload?, new: PlanSettingsPayload?): String {
@@ -112,7 +173,7 @@ private fun categoryChange(cur: CategoryPayload?, new: CategoryPayload?): String
 private fun itemChange(name: String, parts: List<String>) = if (parts.isEmpty()) name else "$name: ${parts.joinToString("; ")}"
 
 /** Conteúdo de uma versão de um registro, para "Ficou:" e "Perdeu:". Nulo = apagado. */
-fun describeContent(recordKey: String, payload: String?): String {
+fun describeContent(recordKey: String, payload: String?, accountCurrency: BusinessCurrency = BusinessCurrency.EUR): String {
     if (payload == null) return "apagado"
     val key = SyncCodec.parseKey(recordKey) ?: return "conteúdo desconhecido"
     return when (val p = decode(key, payload)) {
@@ -127,10 +188,21 @@ fun describeContent(recordKey: String, payload: String?): String {
         is PlanSettingsPayload -> "receita ${brl(p.plannedIncome)}, oferta ${percent(p.offeringBasisPointsOfIncome.toLong())}, " +
             "reserva ${brl(p.savings)}, desfrute ${brl(p.leisure)}, capital de giro ${brl(p.cashReserve)}, " +
             "fechamento ${p.closingDay?.let { "dia $it" } ?: "no fim do mês"}"
+        is BusinessIncomePayload -> "${p.name}, ${money(p.amount, accountCurrency)}, " +
+            (if (accountCurrency == BusinessCurrency.BRL) "" else "nota a ${rate(p.noteRate)}, ") + date(p.date)
+        is BusinessWithdrawalPayload -> "${p.name}, ${money(p.amount, accountCurrency)}, " +
+            (if (accountCurrency == BusinessCurrency.BRL) "" else "${brl(p.brlAmount)}, ") + date(p.date)
+        is BusinessPaymentPayload -> "pago ${money(p.amount, accountCurrency)}" + (p.brlAmount?.let { " (${brl(it)})" } ?: "") + " em ${date(p.date)}"
+        is BusinessCostPayload -> "${p.name}, ${p.value(accountCurrency)}" + (p.day?.let { ", dia $it" } ?: "")
+        is BusinessSettingsPayload -> "entrada prevista ${money(p.plannedIncome, accountCurrency)}, cotação ${rate(p.plannedRate)}, " +
+            "imposto ${percent(p.taxBasisPointsOfNotes.toLong())}, pró-labore ${brl(p.grossProLabore)}, " +
+            "INSS ${percent(p.inssBasisPointsOfProLabore.toLong())}, dízimo ${if (p.titheEnabled) "ligado" else "desligado"}, " +
+            "caixa inicial ${money(p.openingCash, accountCurrency)}"
         else -> when (key) {
             is RowKey.BillSkip -> "dispensada neste mês"
+            is RowKey.BusinessSkip -> "dispensado neste mês"
             is RowKey.AllocationMark -> "marcada como paga"
-            is RowKey.ClosedMonth -> "mês fechado"
+            is RowKey.ClosedMonth, is RowKey.BusinessClosedMonth -> "mês fechado"
             is RowKey.Proposal -> "proposta de mudança no plano"
             else -> "conteúdo desconhecido"
         }
@@ -165,6 +237,14 @@ fun describeConflictTitle(
         is RowKey.Installment -> "Parcela" + ((p as? InstallmentPayload)?.let { " ${it.name}" } ?: "") + scopeSuffix(key.scope)
         is RowKey.PlanSettings -> "Receita e alocações do plano" + scopeSuffix(key.scope)
         is RowKey.ClosedMonth -> "Mês fechado ${shortMonth(key.month)}"
+        is RowKey.BusinessIncome -> "PJ: entrada" + ((p as? BusinessIncomePayload)?.let { " ${it.name}, ${date(it.date)}" } ?: "")
+        is RowKey.BusinessWithdrawal -> "PJ: retirada" + ((p as? BusinessWithdrawalPayload)?.let { " ${it.name}, ${date(it.date)}" } ?: "")
+        is RowKey.BusinessPayment -> "PJ: pagamento de ${fixedCostName(key.costId) ?: "conta"}, ${shortMonth(key.month)}"
+        is RowKey.BusinessSkip -> "PJ: custo dispensado: ${fixedCostName(key.costId) ?: "custo"}, ${shortMonth(key.month)}"
+        is RowKey.BusinessMonthStatus -> "PJ: receita completa, ${shortMonth(key.month)}"
+        is RowKey.BusinessCost -> "PJ: custo" + ((p as? BusinessCostPayload)?.let { " ${it.name}" } ?: "") + scopeSuffix(key.scope)
+        is RowKey.BusinessSettings -> "PJ: faturamento, impostos e dízimo do plano" + scopeSuffix(key.scope)
+        is RowKey.BusinessClosedMonth -> "PJ: mês fechado ${shortMonth(key.month)}"
         is RowKey.Proposal -> "Proposta de mudança no plano"
         is RowKey.ConflictNotice -> "Aviso"
     }

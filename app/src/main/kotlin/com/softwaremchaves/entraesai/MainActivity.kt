@@ -31,7 +31,7 @@ class MainActivity : ComponentActivity() {
             app.repository.start(today)
             app.businessRepository.start(today)
         }
-        // Sincroniza ao abrir (e ao voltar para o app); sem pareamento não faz nada. A PJ não sincroniza.
+        // Sincroniza ao abrir (e ao voltar para o app); sem pareamento não faz nada.
         app.syncScheduler.syncNow()
     }
 }

@@ -4,6 +4,14 @@ import com.softwaremchaves.entraesai.data.db.AllocationMarkEntity
 import com.softwaremchaves.entraesai.data.db.BankFixedCostEntity
 import com.softwaremchaves.entraesai.data.db.BillPaymentEntity
 import com.softwaremchaves.entraesai.data.db.BillSkipEntity
+import com.softwaremchaves.entraesai.data.db.BusinessClosedMonthEntity
+import com.softwaremchaves.entraesai.data.db.BusinessCostEntity
+import com.softwaremchaves.entraesai.data.db.BusinessIncomeEntryEntity
+import com.softwaremchaves.entraesai.data.db.BusinessMonthStatusEntity
+import com.softwaremchaves.entraesai.data.db.BusinessPaymentEntity
+import com.softwaremchaves.entraesai.data.db.BusinessPlanSettingsEntity
+import com.softwaremchaves.entraesai.data.db.BusinessSkipEntity
+import com.softwaremchaves.entraesai.data.db.BusinessWithdrawalEntity
 import com.softwaremchaves.entraesai.data.db.CardFixedCostEntity
 import com.softwaremchaves.entraesai.data.db.ClosedMonthEntity
 import com.softwaremchaves.entraesai.data.db.ConflictNoticeEntity
@@ -17,7 +25,10 @@ import com.softwaremchaves.entraesai.data.db.SCOPE_CURRENT
 import com.softwaremchaves.entraesai.data.db.SyncMeta
 import com.softwaremchaves.entraesai.data.db.SyncedRow
 import com.softwaremchaves.entraesai.data.db.VariableCategoryEntity
+import com.softwaremchaves.entraesai.data.db.settingsEntity
 import com.softwaremchaves.entraesai.domain.AllocationKind
+import com.softwaremchaves.entraesai.domain.BusinessCurrency
+import com.softwaremchaves.entraesai.domain.BusinessPlan
 import com.softwaremchaves.entraesai.domain.PaymentMethod
 import com.softwaremchaves.entraesai.domain.sync.Hlc
 import com.softwaremchaves.entraesai.domain.sync.ProposalStatus
@@ -70,6 +81,22 @@ internal data class ConflictPayload(
     val loserHlc: String, val loserDeleted: Boolean, val loserPayload: String?, val resolved: Boolean,
 )
 
+// PJ (decisão 10). Mês fechado usa PresencePayload e status de mês usa MonthStatusPayload.
+
+@Serializable
+internal data class BusinessSettingsPayload(
+    val openingCash: Long, val currency: String, val plannedIncome: Long, val plannedRate: Long, val taxBasisPointsOfNotes: Int,
+    val grossProLabore: Long, val inssBasisPointsOfProLabore: Int, val titheEnabled: Boolean,
+)
+
+@Serializable
+internal data class BusinessCostPayload(
+    val name: String, val amount: Long, val inBrl: Boolean, val day: Int?, val elective: Boolean, val position: Int,
+)
+@Serializable internal data class BusinessIncomePayload(val name: String, val amount: Long, val noteRate: Long, val date: String)
+@Serializable internal data class BusinessWithdrawalPayload(val name: String, val amount: Long, val brlAmount: Long, val date: String)
+@Serializable internal data class BusinessPaymentPayload(val amount: Long, val brlAmount: Long?, val date: String)
+
 // ---------- Chaves ----------
 
 /** Chave de registro já interpretada: diz de que tabela e de que linha ela é. */
@@ -88,6 +115,14 @@ sealed interface RowKey {
     data class BillSkip(val month: YearMonth, val fixedCostId: String) : RowKey { override val kind get() = RecordKind.DATA }
     data class AllocationMark(val month: YearMonth, val allocation: AllocationKind) : RowKey { override val kind get() = RecordKind.DATA }
     data class MonthStatus(val month: YearMonth) : RowKey { override val kind get() = RecordKind.DATA }
+    data class BusinessSettings(val scope: String) : RowKey { override val kind get() = RecordKind.PLAN }
+    data class BusinessCost(val scope: String, val id: String) : RowKey { override val kind get() = RecordKind.PLAN }
+    data class BusinessClosedMonth(val month: YearMonth) : RowKey { override val kind get() = RecordKind.PLAN }
+    data class BusinessIncome(val id: String) : RowKey { override val kind get() = RecordKind.DATA }
+    data class BusinessWithdrawal(val id: String) : RowKey { override val kind get() = RecordKind.DATA }
+    data class BusinessPayment(val month: YearMonth, val costId: String) : RowKey { override val kind get() = RecordKind.DATA }
+    data class BusinessSkip(val month: YearMonth, val costId: String) : RowKey { override val kind get() = RecordKind.DATA }
+    data class BusinessMonthStatus(val month: YearMonth) : RowKey { override val kind get() = RecordKind.DATA }
     data class Proposal(val key: String) : RowKey { override val kind get() = RecordKind.PROPOSAL }
     data class ConflictNotice(val key: String) : RowKey { override val kind get() = RecordKind.DATA }
 }
@@ -110,11 +145,17 @@ object SyncCodec {
             is RowKey.Card -> decode<CardPayload>(text)
             is RowKey.Category -> decode<CategoryPayload>(text)
             is RowKey.Installment -> decode<InstallmentPayload>(text)
-            is RowKey.ClosedMonth, is RowKey.BillSkip, is RowKey.AllocationMark -> PresencePayload()
+            is RowKey.ClosedMonth, is RowKey.BillSkip, is RowKey.AllocationMark, is RowKey.BusinessClosedMonth, is RowKey.BusinessSkip ->
+                PresencePayload()
             is RowKey.Income -> decode<IncomePayload>(text)
             is RowKey.Expense -> decode<ExpensePayload>(text)
             is RowKey.BillPayment -> decode<BillPaymentPayload>(text)
-            is RowKey.MonthStatus -> decode<MonthStatusPayload>(text)
+            is RowKey.MonthStatus, is RowKey.BusinessMonthStatus -> decode<MonthStatusPayload>(text)
+            is RowKey.BusinessSettings -> decode<BusinessSettingsPayload>(text)
+            is RowKey.BusinessCost -> decode<BusinessCostPayload>(text)
+            is RowKey.BusinessIncome -> decode<BusinessIncomePayload>(text)
+            is RowKey.BusinessWithdrawal -> decode<BusinessWithdrawalPayload>(text)
+            is RowKey.BusinessPayment -> decode<BusinessPaymentPayload>(text)
             is RowKey.Proposal -> decode<ProposalPayload>(text)
             is RowKey.ConflictNotice -> decode<ConflictPayload>(text)
         }
@@ -136,6 +177,14 @@ object SyncCodec {
     fun keyOf(e: BillSkipEntity) = "bill_skip/${e.month}/${e.fixedCostId}"
     fun keyOf(e: AllocationMarkEntity) = "allocation_mark/${e.month}/${e.kind.name}"
     fun keyOf(e: MonthStatusEntity) = "month_status/${e.month}"
+    fun keyOf(e: BusinessPlanSettingsEntity) = "business/plan/${e.scope}/settings"
+    fun keyOf(e: BusinessCostEntity) = "business/plan/${e.scope}/cost/${e.id}"
+    fun keyOf(e: BusinessClosedMonthEntity) = "business/plan/${e.month}/closed"
+    fun keyOf(e: BusinessIncomeEntryEntity) = "business/income/${e.id}"
+    fun keyOf(e: BusinessWithdrawalEntity) = "business/withdrawal/${e.id}"
+    fun keyOf(e: BusinessPaymentEntity) = "business/payment/${e.month}/${e.costId}"
+    fun keyOf(e: BusinessSkipEntity) = "business/skip/${e.month}/${e.costId}"
+    fun keyOf(e: BusinessMonthStatusEntity) = "business/month_status/${e.month}"
     fun keyOf(e: ProposalEntity) = e.key
     fun keyOf(e: ConflictNoticeEntity) = e.key
 
@@ -168,12 +217,38 @@ object SyncCodec {
             }
             "allocation_mark" -> if (p.size == 3) RowKey.AllocationMark(YearMonth.parse(p[1]), AllocationKind.valueOf(p[2])) else null
             "month_status" -> if (p.size == 2) RowKey.MonthStatus(YearMonth.parse(p[1])) else null
+            "business" -> parseBusinessKey(key.removePrefix("business/"))
             "proposal" -> if (key.length > "proposal/".length) RowKey.Proposal(key) else null
             "conflict" -> if (key.length > "conflict/".length) RowKey.ConflictNotice(key) else null
             else -> null
         }
     } catch (e: RuntimeException) { // data ou enum inválidos
         null
+    }
+
+    /** Chave da PJ já sem o prefixo "business/". */
+    private fun parseBusinessKey(rest: String): RowKey? {
+        val p = rest.split('/', limit = 4)
+        return when (p[0]) {
+            "plan" -> when {
+                p.size == 3 && p[2] == "settings" && validScope(p[1]) -> RowKey.BusinessSettings(p[1])
+                p.size == 3 && p[2] == "closed" -> RowKey.BusinessClosedMonth(YearMonth.parse(p[1]))
+                p.size == 4 && p[2] == "cost" && validScope(p[1]) && p[3].isNotEmpty() -> RowKey.BusinessCost(p[1], p[3])
+                else -> null
+            }
+            "income" -> idAfter(rest, "income/")?.let { RowKey.BusinessIncome(it) }
+            "withdrawal" -> idAfter(rest, "withdrawal/")?.let { RowKey.BusinessWithdrawal(it) }
+            "payment" -> {
+                val q = rest.split('/', limit = 3)
+                if (q.size == 3 && q[2].isNotEmpty()) RowKey.BusinessPayment(YearMonth.parse(q[1]), q[2]) else null
+            }
+            "skip" -> {
+                val q = rest.split('/', limit = 3)
+                if (q.size == 3 && q[2].isNotEmpty()) RowKey.BusinessSkip(YearMonth.parse(q[1]), q[2]) else null
+            }
+            "month_status" -> if (p.size == 2) RowKey.BusinessMonthStatus(YearMonth.parse(p[1])) else null
+            else -> null
+        }
     }
 
     private fun validScope(scope: String) = scope == SCOPE_CURRENT || runCatching { YearMonth.parse(scope) }.isSuccess
@@ -202,6 +277,29 @@ object SyncCodec {
     fun record(e: BillSkipEntity) = record(keyOf(e), RecordKind.DATA, e.sync) { encode(PresencePayload()) }
     fun record(e: AllocationMarkEntity) = record(keyOf(e), RecordKind.DATA, e.sync) { encode(PresencePayload()) }
     fun record(e: MonthStatusEntity) = record(keyOf(e), RecordKind.DATA, e.sync) { encode(MonthStatusPayload(e.incomeComplete)) }
+    fun record(e: BusinessPlanSettingsEntity) = record(keyOf(e), RecordKind.PLAN, e.sync) {
+        encode(
+            BusinessSettingsPayload(
+                e.openingCash, e.currency.name, e.plannedIncome, e.plannedRate, e.taxBasisPointsOfNotes,
+                e.grossProLabore, e.inssBasisPointsOfProLabore, e.titheEnabled,
+            ),
+        )
+    }
+    fun record(e: BusinessCostEntity) = record(keyOf(e), RecordKind.PLAN, e.sync) {
+        encode(BusinessCostPayload(e.name, e.amount, e.inBrl, e.day, e.elective, e.position))
+    }
+    fun record(e: BusinessClosedMonthEntity) = record(keyOf(e), RecordKind.PLAN, e.sync) { encode(PresencePayload()) }
+    fun record(e: BusinessIncomeEntryEntity) = record(keyOf(e), RecordKind.DATA, e.sync) {
+        encode(BusinessIncomePayload(e.name, e.amount, e.noteRate, e.date.toString()))
+    }
+    fun record(e: BusinessWithdrawalEntity) = record(keyOf(e), RecordKind.DATA, e.sync) {
+        encode(BusinessWithdrawalPayload(e.name, e.amount, e.brlAmount, e.date.toString()))
+    }
+    fun record(e: BusinessPaymentEntity) = record(keyOf(e), RecordKind.DATA, e.sync) {
+        encode(BusinessPaymentPayload(e.amount, e.brlAmount, e.date.toString()))
+    }
+    fun record(e: BusinessSkipEntity) = record(keyOf(e), RecordKind.DATA, e.sync) { encode(PresencePayload()) }
+    fun record(e: BusinessMonthStatusEntity) = record(keyOf(e), RecordKind.DATA, e.sync) { encode(MonthStatusPayload(e.incomeComplete)) }
     fun record(e: ProposalEntity) = record(keyOf(e), RecordKind.PROPOSAL, e.sync) {
         encode(ProposalPayload(e.targetKey, e.proposerDeviceId, e.proposerName, e.proposalBaseHlc?.encode(), e.proposalDeleted, e.payload, e.status.name))
     }
@@ -283,6 +381,43 @@ object SyncCodec {
             is RowKey.MonthStatus -> build(
                 { MonthStatusEntity(rowKey.month, false, meta) },
                 { p: MonthStatusPayload -> MonthStatusEntity(rowKey.month, p.incomeComplete, meta) },
+            ) { decode(it) }
+            is RowKey.BusinessSettings -> build(
+                { BusinessPlan().settingsEntity(rowKey.scope, 0) },
+                { p: BusinessSettingsPayload ->
+                    BusinessPlanSettingsEntity(
+                        rowKey.scope, p.openingCash, BusinessCurrency.valueOf(p.currency), p.plannedIncome, p.plannedRate, p.taxBasisPointsOfNotes,
+                        p.grossProLabore, p.inssBasisPointsOfProLabore, p.titheEnabled, meta,
+                    )
+                },
+            ) { decode(it) }
+            is RowKey.BusinessCost -> build(
+                { BusinessCostEntity(rowKey.scope, rowKey.id, "", 0, false, null, false, 0, meta) },
+                { p: BusinessCostPayload -> BusinessCostEntity(rowKey.scope, rowKey.id, p.name, p.amount, p.inBrl, p.day, p.elective, p.position, meta) },
+            ) { decode(it) }
+            is RowKey.BusinessClosedMonth -> build(
+                { BusinessClosedMonthEntity(rowKey.month, nowMillis, meta) },
+                { _: PresencePayload -> (existing as BusinessClosedMonthEntity?) ?: BusinessClosedMonthEntity(rowKey.month, nowMillis, meta) },
+            ) { decode(it) }
+            is RowKey.BusinessIncome -> build(
+                { BusinessIncomeEntryEntity(rowKey.id, "", 0, 0, LocalDate.EPOCH, meta) },
+                { p: BusinessIncomePayload -> BusinessIncomeEntryEntity(rowKey.id, p.name, p.amount, p.noteRate, LocalDate.parse(p.date), meta) },
+            ) { decode(it) }
+            is RowKey.BusinessWithdrawal -> build(
+                { BusinessWithdrawalEntity(rowKey.id, "", 0, 0, LocalDate.EPOCH, meta) },
+                { p: BusinessWithdrawalPayload -> BusinessWithdrawalEntity(rowKey.id, p.name, p.amount, p.brlAmount, LocalDate.parse(p.date), meta) },
+            ) { decode(it) }
+            is RowKey.BusinessPayment -> build(
+                { BusinessPaymentEntity(rowKey.month, rowKey.costId, 0, null, LocalDate.EPOCH, meta) },
+                { p: BusinessPaymentPayload -> BusinessPaymentEntity(rowKey.month, rowKey.costId, p.amount, p.brlAmount, LocalDate.parse(p.date), meta) },
+            ) { decode(it) }
+            is RowKey.BusinessSkip -> build(
+                { BusinessSkipEntity(rowKey.month, rowKey.costId, meta) },
+                { _: PresencePayload -> BusinessSkipEntity(rowKey.month, rowKey.costId, meta) },
+            ) { decode(it) }
+            is RowKey.BusinessMonthStatus -> build(
+                { BusinessMonthStatusEntity(rowKey.month, false, meta) },
+                { p: MonthStatusPayload -> BusinessMonthStatusEntity(rowKey.month, p.incomeComplete, meta) },
             ) { decode(it) }
             is RowKey.Proposal -> build(
                 { ProposalEntity(rowKey.key, "", "", "", null, true, null, ProposalStatus.PENDING, meta) },

@@ -23,8 +23,8 @@ class ConflictsViewModel(private val repository: BudgetRepository) : ViewModel()
             Item(
                 n.key,
                 describeConflictTitle(n.recordKey, n.winnerPayload, n.loserPayload) { names[it] },
-                describeContent(n.recordKey, n.winnerPayload),
-                describeContent(n.recordKey, n.loserPayload),
+                describeContent(n.recordKey, n.winnerPayload, v.businessCurrency),
+                describeContent(n.recordKey, n.loserPayload, v.businessCurrency),
                 v.canUndo,
             )
         }

@@ -50,9 +50,9 @@ import java.time.LocalDate
 fun PlanScreen(
     viewModel: PlanViewModel,
     backup: BackupViewModel,
+    profiles: @Composable () -> Unit,
     sharing: SharingViewModel,
     onOpenSharing: () -> Unit,
-    profiles: @Composable () -> Unit,
     contentPadding: PaddingValues,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()

@@ -23,7 +23,7 @@ import com.softwaremchaves.entraesai.ui.theme.AppTheme
 fun ProfilesCard(businessEnabled: Boolean, onChange: (Boolean) -> Unit) {
     AppCard {
         CardTitle("Perfis", Modifier.padding(bottom = 10.dp))
-        SwitchRow("Usar PJ", "Desligar esconde a PJ. Nada é apagado. Os dados dela ficam só neste aparelho e no backup.", businessEnabled, onChange)
+        SwitchRow("Usar PJ", "Desligar esconde a PJ. Nada é apagado.", businessEnabled, onChange)
     }
 }
 

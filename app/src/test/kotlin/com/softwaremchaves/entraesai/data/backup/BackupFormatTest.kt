@@ -127,7 +127,7 @@ class BackupFormatTest {
     fun `pj vai e volta`() {
         val withBusiness = file.copy(business = business)
         assertEquals(withBusiness, decodeBackup(encodeBackup(withBusiness)))
-        assertEquals(businessPlan, decodeBusinessPlan(encodeBusinessPlan(businessPlan)))
+        assertEquals(businessPlan, businessPlan.toDto().toDomain())
     }
 
     @Test
