@@ -7,7 +7,8 @@ of your credit card ceiling you have used, for the open month and a 12-month pro
 
 No account, no backend, no network permission, no analytics. All data stays on the device.
 
-The UI is in Brazilian Portuguese (BRL only). The sample data that the app loads on first launch is fictitious.
+The UI is in Brazilian Portuguese. The personal budget uses BRL only. The optional business account (PJ) has one
+main currency (EUR, USD or BRL). The sample data that the app loads on first launch is fictitious.
 
 ## Features
 - **Month**: free margin, card usage bar (fixed costs / installments / variables, warning at 80%), cash reserve,
@@ -15,9 +16,13 @@ The UI is in Brazilian Portuguese (BRL only). The sample data that the app loads
   badge), installments, spending by category and a "how this number is calculated" breakdown.
 - **Add**: expenses (card or cash/Pix) with a category suggestion based on the name, installment purchases,
   and editing an expense by tapping it in the list.
-- **Projection**: 12-month margin chart and table. The open month uses actuals and future months use the plan.
+- **Projection**: margin chart and table with history. You can scroll back through closed months and forward through
+  the next ones. The open month uses actuals and future months use the plan.
 - **Plan**: edit the whole plan and the card closing day, plus JSON backup export/import.
 - Navigate to closed months and edit them. Installments added to a closed month propagate forward.
+- **Business account (PJ, optional)**: a separate flow, off until you turn it on in the Plan. It has its own main
+  currency, monthly income with a forecast that you confirm later, a cascade of taxes, INSS, tithe and costs, a
+  cash balance carried between months, withdrawals, a projection and backup. It never mixes with the personal numbers.
 
 ## Stack
 Kotlin · Jetpack Compose (Material 3) · Room (SQLite via KSP, exported schemas, migration tests) ·
@@ -30,8 +35,10 @@ ViewModel + StateFlow · Navigation Compose · kotlinx.serialization · JDK 21 t
 - **Actuals for the open month, plan for the future.** Each closed month keeps a snapshot of its own plan.
 - **Installments use absolute dates** (first month + total count) instead of a relative "months left" counter.
 - **Configurable closing day.** A budget "month" follows the card statement period (e.g. Oct 2 – Nov 1).
-- **Versioned backup** (v3; v1 and v2 still accepted). Import is an upsert by UUID, and the seed uses
-  deterministic UUIDs, so restoring a backup never duplicates items.
+- **Versioned backup** (v4; v1 to v3 still accepted). Import is an upsert by UUID, and the seed uses
+  deterministic UUIDs, so restoring a backup never duplicates items. v4 also carries the business account.
+- **Personal and business are separate flows.** The business numbers never feed the personal budget, and the
+  business exchange rates are stored as integers (ten-thousandths), like every other amount.
 
 Domain rules, a PT↔EN glossary and dated decisions are in [`docs/dominio.md`](docs/dominio.md) (Portuguese).
 The behaviour spec is a working single-file web prototype: [`docs/prototipo/index.html`](docs/prototipo/index.html).
@@ -54,8 +61,10 @@ node docs/prototipo/check.js docs/prototipo/index.html
 ```
 
 ## Status
-Personal-use MVP (v0.1.0). All four screens work on a physical device.
-Out of scope: bank sync, statement import, investments, multiple currencies and cloud sync.
+Personal-use MVP (v0.1.0). The four personal screens work on a physical device.
+Out of scope: bank sync, statement import, investments, automatic currency conversion, more than one account currency
+at a time, a third currency for a cost, automatic transfers between the business account and the personal budget, and
+cloud sync.
 
 ## AI-assisted development
 Built with Claude Code, following explicit project rules in [`CLAUDE.md`](CLAUDE.md) (single source of truth,

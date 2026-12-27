@@ -59,4 +59,26 @@ class MigrationTest {
             assertEquals(1, it.getInt(0))
         }
     }
+
+    @Test
+    fun v3ParaV4MantemGastosECriaTabelasDaPj() {
+        helper.createDatabase(name, 3).apply {
+            execSQL("INSERT INTO expense (id, name, amount, date, categoryId, method) VALUES ('l1', 'Mercado', 25000, '2026-10-31', 'v1', 'CARD')")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(name, 4, true)
+        db.query("SELECT amount FROM expense WHERE id = 'l1'").use {
+            assertTrue(it.moveToFirst())
+            assertEquals(25_000, it.getLong(0))
+        }
+        db.execSQL(
+            "INSERT INTO business_settings (id, enabled, openMonth, openingCash, currency, plannedIncome, plannedRate, " +
+                "taxBasisPointsOfNotes, grossProLabore, inssBasisPointsOfProLabore, titheEnabled) " +
+                "VALUES (1, 1, '2026-11', 0, 'EUR', 0, 0, 0, 0, 1100, 1)",
+        )
+        db.query("SELECT COUNT(*) FROM business_settings").use {
+            it.moveToFirst()
+            assertEquals(1, it.getInt(0))
+        }
+    }
 }

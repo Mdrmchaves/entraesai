@@ -1,7 +1,9 @@
 package com.softwaremchaves.entraesai.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
@@ -44,6 +47,16 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.softwaremchaves.entraesai.data.BudgetRepository
+import com.softwaremchaves.entraesai.data.BusinessRepository
+import com.softwaremchaves.entraesai.ui.business.BusinessMonthScreen
+import com.softwaremchaves.entraesai.ui.business.BusinessMonthViewModel
+import com.softwaremchaves.entraesai.ui.business.BusinessPlanScreen
+import com.softwaremchaves.entraesai.ui.business.BusinessPlanViewModel
+import com.softwaremchaves.entraesai.ui.business.BusinessProjectionScreen
+import com.softwaremchaves.entraesai.ui.business.BusinessProjectionViewModel
+import com.softwaremchaves.entraesai.ui.business.ProfilesCard
+import com.softwaremchaves.entraesai.ui.business.WithdrawalScreen
+import com.softwaremchaves.entraesai.ui.business.WithdrawalViewModel
 import com.softwaremchaves.entraesai.ui.components.AppIcons
 import com.softwaremchaves.entraesai.ui.components.Pill
 import com.softwaremchaves.entraesai.ui.components.Tone
@@ -78,14 +91,18 @@ private val TABS = listOf(
 )
 
 @Composable
-fun AppShell(repository: BudgetRepository, prefs: UiPrefs) {
+fun AppShell(repository: BudgetRepository, businessRepository: BusinessRepository, prefs: UiPrefs) {
     val c = AppTheme.colors
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     // Criado no nível da Activity: o mês selecionado é o mesmo em todas as abas.
-    val shell = viewModel { ShellViewModel(repository) }
+    val shell = viewModel { ShellViewModel(repository, businessRepository, prefs) }
     val header by shell.header.collectAsStateWithLifecycle()
-    val selectedMonth = shell.selectedMonth.filterNotNull()
+    val businessEnabled by shell.businessEnabled.collectAsStateWithLifecycle()
+    val showBusiness by shell.showBusiness.collectAsStateWithLifecycle()
+    val selectedMonth = shell.personalMonth.filterNotNull()
+    val businessMonth = shell.businessMonth.filterNotNull()
+    val profiles = @Composable { ProfilesCard(businessEnabled, shell::setBusinessEnabled) }
 
     fun go(route: Any) = nav.navigate(route) {
         // Comportamento padrão de abas: não empilha telas e guarda o estado de cada aba.
@@ -96,7 +113,13 @@ fun AppShell(repository: BudgetRepository, prefs: UiPrefs) {
 
     Scaffold(
         containerColor = c.bg,
-        topBar = { MonthHeader(header, onPrevious = shell::previous, onNext = shell::next) },
+        topBar = { MonthHeader(
+                header,
+                business = showBusiness.takeIf { businessEnabled },
+                onSelectBusiness = shell::selectBusiness,
+                onPrevious = shell::previous,
+                onNext = shell::next,
+            ) },
         bottomBar = {
             Column(Modifier.background(c.surface).windowInsetsPadding(WindowInsets.navigationBars)) {
                 HorizontalDivider(color = c.line, thickness = 1.dp)
@@ -127,29 +150,57 @@ fun AppShell(repository: BudgetRepository, prefs: UiPrefs) {
         )
         NavHost(nav, startDestination = MonthRoute) {
             composable<MonthRoute> {
-                MonthScreen(
-                    viewModel { MonthViewModel(repository, prefs, selectedMonth) },
-                    onAddInstallment = { go(AddRoute(installment = true)) },
-                    onGoToPlan = { go(PlanRoute) },
-                    contentPadding = content,
-                )
+                // Cada perfil tem as próprias ViewModels (tipos diferentes), então os estados não se misturam.
+                if (showBusiness) {
+                    BusinessMonthScreen(
+                        viewModel { BusinessMonthViewModel(businessRepository, businessMonth) },
+                        onGoToPlan = { go(PlanRoute) },
+                        contentPadding = content,
+                    )
+                } else {
+                    MonthScreen(
+                        viewModel { MonthViewModel(repository, prefs, selectedMonth) },
+                        onAddInstallment = { go(AddRoute(installment = true)) },
+                        onGoToPlan = { go(PlanRoute) },
+                        contentPadding = content,
+                    )
+                }
             }
             composable<AddRoute> { entry ->
-                AddScreen(viewModel { AddViewModel(repository, selectedMonth) }, entry.toRoute<AddRoute>().installment, content)
+                if (showBusiness) {
+                    WithdrawalScreen(viewModel { WithdrawalViewModel(businessRepository, businessMonth) }, content)
+                } else {
+                    AddScreen(viewModel { AddViewModel(repository, selectedMonth) }, entry.toRoute<AddRoute>().installment, content)
+                }
             }
             composable<ProjectionRoute> {
-                ProjectionScreen(viewModel { ProjectionViewModel(repository) }, onGoToPlan = { go(PlanRoute) }, contentPadding = content)
+                if (showBusiness) {
+                    BusinessProjectionScreen(viewModel { BusinessProjectionViewModel(businessRepository) }, content)
+                } else {
+                    ProjectionScreen(viewModel { ProjectionViewModel(repository) }, onGoToPlan = { go(PlanRoute) }, contentPadding = content)
+                }
             }
             composable<PlanRoute> {
-                PlanScreen(viewModel { PlanViewModel(repository, selectedMonth) }, viewModel { BackupViewModel(repository) }, content)
+                val backup = viewModel { BackupViewModel(repository) }
+                if (showBusiness) {
+                    BusinessPlanScreen(viewModel { BusinessPlanViewModel(businessRepository, businessMonth) }, backup, profiles, content)
+                } else {
+                    PlanScreen(viewModel { PlanViewModel(repository, selectedMonth) }, backup, profiles, content)
+                }
             }
         }
     }
 }
 
-/** Cabeçalho: ‹ mês › com o período embaixo e a pílula aberto/fechado. */
+/** Cabeçalho: ‹ mês › com o período embaixo e, com a PJ ligada, o seletor PF | PJ ([business] nulo = desligada). */
 @Composable
-private fun MonthHeader(header: ShellViewModel.Header?, onPrevious: () -> Unit, onNext: () -> Unit) {
+private fun MonthHeader(
+    header: ShellViewModel.Header?,
+    business: Boolean?,
+    onSelectBusiness: (Boolean) -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+) {
     val c = AppTheme.colors
     Row(
         Modifier.fillMaxWidth().background(c.bg).windowInsetsPadding(WindowInsets.statusBars)
@@ -159,10 +210,36 @@ private fun MonthHeader(header: ShellViewModel.Header?, onPrevious: () -> Unit, 
         ArrowButton(AppIcons.Chevron, 90f, "Mês anterior", enabled = header?.hasPrevious == true, onClick = onPrevious)
         Column(Modifier.weight(1f)) {
             Text(header?.let { monthTitle(it.month) } ?: "Entra&Sai", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-            header?.let { Text("${dayMonth(it.period.start)} a ${dayMonth(it.period.end)}", fontSize = 13.sp, color = c.muted) }
+            header?.let {
+                // Com o seletor de perfil não sobra espaço para a pílula: a situação vai na linha do período.
+                val status = if (business == null) "" else if (it.isOpen) " · aberto" else " · fechado"
+                Text("${dayMonth(it.period.start)} a ${dayMonth(it.period.end)}$status", fontSize = 13.sp, color = if (it.isOpen) c.muted else c.warn)
+            }
         }
         if (header?.hasNext == true) ArrowButton(AppIcons.Chevron, -90f, "Próximo mês", enabled = true, onClick = onNext)
-        header?.let { if (it.isOpen) Pill("Mês aberto") else Pill("Mês fechado", Tone.WARN) }
+        if (business != null) {
+            ProfileSwitch(business, onSelectBusiness)
+        } else {
+            header?.let { if (it.isOpen) Pill("Mês aberto") else Pill("Mês fechado", Tone.WARN) }
+        }
+    }
+}
+
+@Composable
+private fun ProfileSwitch(business: Boolean, onSelect: (Boolean) -> Unit) {
+    val c = AppTheme.colors
+    val shape = RoundedCornerShape(999.dp)
+    Row(Modifier.clip(shape).background(c.surface).border(1.dp, c.line, shape)) {
+        listOf(false to "PF", true to "PJ").forEach { (value, label) ->
+            val on = value == business
+            Box(
+                Modifier.size(48.dp, 44.dp).background(if (on) c.accent else c.surface)
+                    .selectable(on, role = Role.Tab) { onSelect(value) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(label, color = if (on) c.onAccent else c.ink, fontWeight = FontWeight.Medium)
+            }
+        }
     }
 }
 

@@ -1,0 +1,161 @@
+package com.softwaremchaves.entraesai.domain
+
+import java.time.LocalDate
+import java.time.YearMonth
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** Caso de referência da PJ em docs/dominio.md (dados fictícios). */
+class BusinessTest {
+
+    private val month = YearMonth.of(2027, 3)
+    private val day = LocalDate.of(2027, 3, 10)
+    private val plan = BusinessPlan(
+        currency = BusinessCurrency.EUR,
+        plannedIncome = 400_000,
+        plannedRate = 60_000,
+        taxBasisPointsOfNotes = 600,
+        grossProLabore = 200_000,
+        operationalCosts = listOf(BusinessCost("o1", "Contador", 60_000, inBrl = true, day = 10), BusinessCost("o2", "Internet", 5_000, inBrl = false)),
+        electiveCosts = listOf(BusinessCost("e1", "Curso", 20_000, inBrl = false)),
+    )
+    private val entries = listOf(
+        BusinessIncomeEntry("i1", "Contrato A", 300_000, 60_000, day),
+        BusinessIncomeEntry("i2", "Contrato B", 200_000, 60_000, day),
+    )
+    private val data = BusinessMonthData(month, entries, incomeComplete = true)
+    private fun calc(p: BusinessPlan = plan, d: BusinessMonthData = data, open: Boolean = true) = calculateBusinessMonth(BusinessMonth(p, d, open))
+    private fun payment(id: String, amount: Long, brl: Long?, date: LocalDate = day) = BusinessPayment(month, id, amount, brl, date)
+
+    @Test
+    fun `cascata do caso de referencia`() {
+        val r = calc()
+        assertEquals(500_000, r.income)
+        assertEquals(3_000_000, r.notesBrl)
+        assertEquals(listOf(30_000L, 3_667L, 10_000L, 5_000L), r.operational.map { it.amount })
+        assertEquals(listOf(180_000L, 22_000L, 60_000L, null), r.operational.map { it.brlAmount })
+        assertEquals(451_333, r.afterOperational)
+        assertEquals(45_133, r.tithe!!.amount)
+        assertEquals(406_200, r.afterTithe)
+        assertEquals(386_200, r.available)
+        assertFalse(r.rateMissing)
+    }
+
+    @Test
+    fun `mes aberto usa a prevista ate marcar completa`() {
+        assertEquals(400_000, calc(d = data.copy(incomeComplete = false)).income)
+        assertEquals(400_000, calc(d = BusinessMonthData(month, incomeComplete = true)).income)
+        assertTrue(calc().incomeConfirmed)
+    }
+
+    @Test
+    fun `mes fechado nunca usa a prevista`() {
+        assertEquals(500_000, calc(d = data.copy(incomeComplete = false), open = false).income)
+        val empty = calc(d = BusinessMonthData(month), open = false)
+        assertEquals(0, empty.income)
+        assertEquals(0, empty.tithe!!.amount)
+        assertTrue(empty.available < 0)
+    }
+
+    @Test
+    fun `dizimo desligado nao desconta mesmo com pagamento antigo`() {
+        val r = calc(plan.copy(titheEnabled = false), data.copy(payments = listOf(payment(TITHE_ID, 45_133, null))))
+        assertNull(r.tithe)
+        assertEquals(431_333, r.available)
+    }
+
+    @Test
+    fun `pagamento vale o que saiu da conta e muda a cotacao de referencia`() {
+        // R$ 600 custaram € 120: cotação 5,0000, que passa a estimar o INSS.
+        val r = calc(d = data.copy(payments = listOf(payment("o1", 12_000, 60_000, day.plusDays(1)))))
+        assertEquals(50_000, r.referenceRate)
+        assertEquals(12_000, r.operational[2].effective)
+        assertEquals(4_400, r.operational[1].amount)
+        assertEquals(3_000_000, r.notesBrl) // a nota não muda
+    }
+
+    @Test
+    fun `cotacao de referencia pela data com conversao vencendo o empate`() {
+        assertEquals(60_000, referenceRate(plan, BusinessMonthData(month)))
+        val note = BusinessIncomeEntry("i", "A", 100, 61_000, day)
+        val sale = BusinessWithdrawal("w", "L", 10_000, 62_000, day)
+        assertEquals(62_000, referenceRate(plan, BusinessMonthData(month, listOf(note), withdrawals = listOf(sale))))
+        assertEquals(61_000, referenceRate(plan, BusinessMonthData(month, listOf(note.copy(date = day.plusDays(1))), withdrawals = listOf(sale))))
+    }
+
+    @Test
+    fun `conta em real ignora cotacao`() {
+        val brl = plan.withCurrency(BusinessCurrency.BRL, 60_000)
+        assertEquals(2_400_000, brl.plannedIncome)
+        assertEquals(listOf(60_000L, 30_000L), brl.operationalCosts.map { it.amount })
+        val r = calc(brl, BusinessMonthData(month))
+        assertEquals(2_400_000, r.notesBrl)
+        assertEquals(144_000, r.operational[0].amount)
+        assertTrue(r.operational.all { it.brlAmount == null })
+        assertFalse(r.rateMissing)
+    }
+
+    @Test
+    fun `de real para dolar os custos seguem em real e falta a cotacao`() {
+        val usd = plan.withCurrency(BusinessCurrency.BRL, 60_000).withCurrency(BusinessCurrency.USD, RATE_SCALE)
+        assertEquals(0, usd.plannedIncome)
+        assertTrue((usd.operationalCosts + usd.electiveCosts).all { it.inBrl })
+        assertTrue(calc(usd, BusinessMonthData(month)).rateMissing)
+    }
+
+    private fun books(vararg months: BusinessMonth, cash: Long = 10_000) = BusinessBooks(true, cash, months.toList())
+    private fun simple(m: YearMonth, income: Long, out: Long, open: Boolean = false, currency: BusinessCurrency = BusinessCurrency.EUR) = BusinessMonth(
+        BusinessPlan(currency, plannedIncome = 70_000, plannedRate = 60_000, titheEnabled = false),
+        BusinessMonthData(
+            m, listOf(BusinessIncomeEntry("i$m", "A", income, 60_000, m.atDay(1))), incomeComplete = true,
+            withdrawals = if (out == 0L) emptyList() else listOf(BusinessWithdrawal("w$m", "L", out, out * 6, m.atDay(2))),
+        ),
+        open,
+    )
+
+    @Test
+    fun `caixa acumula a sobra e linha do tempo junta passado e futuro`() {
+        val b = books(simple(month.minusMonths(2), 100_000, 80_000), simple(month.minusMonths(1), 100_000, 110_000), simple(month, 100_000, 40_000, open = true))
+        assertEquals(10_000, carriedCash(b, month.minusMonths(2)))
+        assertEquals(20_000, carriedCash(b, month))
+        val t = businessTimeline(b)
+        assertEquals(14, t.size)
+        assertEquals(listOf(TimelineKind.CLOSED, TimelineKind.CLOSED, TimelineKind.OPEN, TimelineKind.PLANNED), t.take(4).map { it.kind })
+        assertEquals(listOf(30_000L, 20_000L, 80_000L, 150_000L), t.take(4).map { it.cash })
+        assertEquals(month.plusMonths(11), t.last().month)
+    }
+
+    @Test
+    fun `meses de outra moeda ficam fora do caixa e do grafico`() {
+        val b = books(simple(month.minusMonths(1), 999_999, 0, currency = BusinessCurrency.USD), simple(month, 100_000, 0, open = true))
+        assertNull(carriedCash(b, month.minusMonths(1)))
+        assertEquals(10_000, carriedCash(b, month))
+        assertEquals(TimelineKind.OPEN, businessTimeline(b).first().kind)
+    }
+
+    @Test
+    fun `sugere a aliquota do imposto pago`() {
+        fun suggestion(brl: Long, d: BusinessMonthData = data) =
+            d.copy(payments = listOf(payment(TAX_ID, 31_000, brl))).let { suggestedTaxBasisPoints(plan, calc(d = it)) }
+        assertEquals(630, suggestion(189_000))
+        assertNull(suggestion(180_000))
+        assertNull(suggestion(189_000, data.copy(incomeComplete = false)))
+        assertNull(suggestedTaxBasisPoints(plan, calc()))
+    }
+
+    @Test
+    fun `cotacao digitada e conversoes`() {
+        assertEquals(60_500, parseRate("6,05"))
+        assertEquals(61_250, parseRate("6.125")) // ponto é decimal, não milhar
+        assertEquals(12_345_678, parseRate("1.234,5678"))
+        listOf("", "abc", "0", "-5", "1e9").forEach { assertEquals(0, parseRate(it)) }
+        assertEquals(3_667, brlToAccount(22_000, 60_000))
+        assertEquals(0, brlToAccount(22_000, 0))
+        assertEquals(22_002, accountToBrl(3_667, 60_000))
+        assertEquals(60_000, effectiveRate(60_000, 10_000))
+        assertNull(effectiveRate(60_000, 0))
+    }
+}
